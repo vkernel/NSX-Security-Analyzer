@@ -25,13 +25,18 @@ def navigation_url(finding, return_to):
     return reverse('finding-detail', args=[finding.environment_id, finding.pk]) + '?' + urlencode({'return_to': return_to})
 
 
-def navigation(request, environment, finding, return_to):
+def neighbours(request, environment, finding, return_to):
+    """Adjacent tasks in the originating list, with the list's size and label.
+
+    Returns {} when the return link is not a known queue, {'changed': True, ...}
+    when the finding is no longer in that list, otherwise previous/next targets.
+    """
     # Reuse the exact list filters/order. Only fetch the originating page and
     # its immediate neighbours, never materialize the entire finding inventory.
     parts = urlsplit(return_to)
     if parts.path not in (reverse('findings', args=[environment.pk]), reverse('my-work')):
         return {}
-    from .reviews import listing, queue_for
+    from .reviews import listing, queue_for, QUEUES
     from .cleanup_tasks import tasks
     from .models import Environment
     params = QueryDict(parts.query).copy()
@@ -50,10 +55,11 @@ def navigation(request, environment, finding, return_to):
     paginator = Paginator(rows, table_page_size(request, params))
     page = paginator.get_page(params.get('page'))
     entries = list(page.object_list)
+    result = {'count': paginator.count, 'queue_label': dict(QUEUES).get(queue, 'Reviews')}
     index = next((i for i, item in enumerate(entries) if item['task_kind']=='finding' and item['task_id'] == finding.pk), None)
     if index is None:
-        return {'changed': True}
-    result = {}
+        result['changed'] = True
+        return result
     for name, offset in (('previous', -1), ('next', 1)):
         position, number = index + offset, page.number
         if 0 <= position < len(entries):
@@ -67,11 +73,49 @@ def navigation(request, environment, finding, return_to):
         else:
             continue
         query = params.copy(); query['page'] = number
-        back = parts.path + '?' + query.urlencode()
-        if target['task_kind']=='cleanup':
-            result[name] = reverse('deletion-reference-cleanup',args=[target['task_id']])+'?'+urlencode({'return_to':back})
-        else:
-            from .models import Finding
-            record = Finding.objects.only('pk','environment_id').filter(pk=target['task_id']).first()
-            if record: result[name] = navigation_url(record, back)
+        result[name] = {'kind': target['task_kind'], 'id': target['task_id'], 'back': parts.path + '?' + query.urlencode()}
     return result
+
+
+def task_url(target, back):
+    if target['kind']=='cleanup':
+        return reverse('deletion-reference-cleanup',args=[target['id']])+'?'+urlencode({'return_to':back})
+    from .models import Finding
+    record = Finding.objects.only('pk','environment_id').filter(pk=target['id']).first()
+    return navigation_url(record, back) if record else None
+
+
+def navigation(request, environment, finding, return_to):
+    found = neighbours(request, environment, finding, return_to)
+    if not found or found.get('changed'):
+        return {'changed': True} if found else {}
+    result = {}
+    for name in ('previous', 'next'):
+        if name in found:
+            url = task_url(found[name], found[name]['back'])
+            if url: result[name] = url
+    return result
+
+
+def after_decision(request, environment, finding, return_to, before):
+    """Where to go once a decision is saved, and what to tell the reviewer.
+
+    `before` is neighbours() taken before the decision. When the decision moved
+    the finding out of the originating list, continue with the task that
+    followed it; that task now takes its place, so the original page applies.
+    Otherwise (or outside a known queue) stay on the finding.
+    """
+    stay = (navigation_url(finding, return_to), None)
+    if not before or before.get('changed'):
+        return stay
+    after = neighbours(request, environment, finding, return_to)
+    if not after.get('changed'):
+        return stay
+    remaining, label = after.get('count', 0), after.get('queue_label', 'Reviews')
+    target = before.get('next')
+    url = task_url(target, return_to) if target else None
+    if url:
+        return url, f'Showing the next task ({remaining} left in {label}).'
+    if remaining:
+        return return_to, f'No more tasks after this one; {remaining} left in {label}.'
+    return return_to, f'All tasks in {label} are done.'

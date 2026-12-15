@@ -27,3 +27,28 @@ test('explicit policy sections keep components, guidance and save controls in do
  const dom=setup(`<nav class="workspace-steps"><a href="#policy-scope">Scope</a><a href="#policy-components">Components</a></nav><section class="naming-editor"><form method="post"><div data-policy-scope><div class="form-grid"><input name="name"></div></div><div data-policy-components><h3 id="policy-components">Components</h3><p>Component guidance</p><div data-naming-components><fieldset class="naming-component"><details><summary>Application</summary><input name="scope" required></details></fieldset></div><button data-add-component type="button">Add</button></div><div class="form-actions"><button>Save</button></div></form></section>`),d=dom.window.document;
  d.querySelector('[data-step=components]').click();assert.equal(d.querySelector('[data-policy-scope]').hidden,true);assert.equal(d.querySelector('[data-policy-components]').hidden,false);assert.equal(d.querySelector('.naming-editor form').lastElementChild.className,'form-actions');assert.equal(d.querySelectorAll('.workspace-steps').length,1);dom.window.close();
 });
+
+// Simulate the record frame finishing a navigation to a page with the given markup.
+function frameLoad(dom,html,url){const frame=dom.window.document.querySelector('[data-workspace-frame]');const page=new JSDOM(html,{url});
+ Object.defineProperty(frame,'contentDocument',{configurable:true,get:()=>page.window.document});Object.defineProperty(frame,'contentWindow',{configurable:true,get:()=>page.window});
+ frame.dispatchEvent(new dom.window.Event('load'));return page;}
+
+test('closing a record panel refreshes the review task list in place',async()=>{
+ const dom=setup('<div id="review-results"><p>Old task</p></div>'),w=dom.window,d=w.document;const replaced=[];
+ w.RefreshRegion={replace:(root,fresh)=>{replaced.push(root.id);root.replaceChildren(...fresh.childNodes);}};
+ w.fetch=async()=>({ok:true,redirected:false,text:async()=>'<main><div id="review-results"><p>Next task</p></div></main>'});
+ d.querySelector('[data-record-panel]').click();d.querySelector('.workspace-panel header button:last-child').click();
+ await new Promise(resolve=>setTimeout(resolve,10));
+ assert.deepEqual(replaced,['review-results']);assert.equal(d.getElementById('review-results').textContent,'Next task');dom.window.close();
+});
+
+test('a review decision that ends the queue closes the panel and keeps its notice',()=>{
+ const dom=setup('<div class="notice success">Stale notice</div><div id="review-results" data-review-board></div>'),w=dom.window,d=w.document;let refreshed=0;
+ d.addEventListener('workspace-panel-closed',()=>refreshed++);
+ d.querySelector('[data-record-panel]').click();const dialog=d.querySelector('.workspace-panel');assert.equal(dialog.open,true);
+ frameLoad(dom,'<main><h1>Finding</h1><form method="post"></form></main>','https://example.test/finding/2');
+ assert.equal(dialog.open,true,'the next task stays in the panel');assert.equal(dialog.querySelector('h2').textContent,'Finding');
+ frameLoad(dom,'<main><div class="notice success">All tasks in Assigned to me are done.</div><div data-review-board></div></main>','https://example.test/list');
+ assert.equal(dialog.open,false);assert.equal(refreshed,1);
+ assert.deepEqual([...d.querySelectorAll('main > .notice')].map(n=>n.textContent),['All tasks in Assigned to me are done.']);dom.window.close();
+});

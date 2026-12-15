@@ -136,6 +136,53 @@ class ReviewsWorkspaceTests(TestCase):
         self.assertEqual(response.context['review_return'],back)
         self.assertContains(response,'← Reviews')
 
+    def decide_from(self,finding,back,action='unassign'):
+        finding.refresh_from_db()
+        url=reverse('finding-detail',args=[finding.environment_id,finding.pk])+'?'+urlencode({'return_to':back})
+        return self.client.post(url,{'action':action,'note':'Synthetic decision','revision':finding.revision})
+
+    def test_decision_that_leaves_the_queue_opens_the_next_task(self):
+        back=self.url+'?'+urlencode({'queue':'assigned'})
+        west=Finding.objects.get(name='West finding')
+        response=self.decide_from(self.mine,back)
+        self.assertEqual(response.status_code,302)
+        target=urlsplit(response['Location'])
+        self.assertEqual(target.path,reverse('finding-detail',args=[self.west.pk,west.pk]))
+        self.assertEqual(parse_qs(target.query)['return_to'],[back])
+        page=self.client.get(response['Location'])
+        self.assertContains(page,'Showing the next task (1 left in Assigned to me).')
+        self.assertNotIn(self.mine.pk,[r.pk for r in self.client.get(back).context['page']])
+        # The last task returns to the queue instead of a finding it no longer lists.
+        response=self.decide_from(west,back)
+        self.assertEqual(response['Location'],back)
+        self.assertContains(self.client.get(response['Location']),'All tasks in Assigned to me are done.')
+
+    def test_last_task_with_earlier_tasks_remaining_returns_to_queue(self):
+        back=self.url+'?'+urlencode({'queue':'assigned'})
+        response=self.decide_from(Finding.objects.get(name='West finding'),back)
+        self.assertEqual(response['Location'],back)
+        self.assertContains(self.client.get(back),'No more tasks after this one; 1 left in Assigned to me.')
+
+    def test_decision_that_keeps_the_task_listed_stays_on_it(self):
+        back=self.url+'?'+urlencode({'queue':'all','environment':self.env.pk,'sort':'name'})
+        response=self.decide_from(self.mine,back)
+        self.assertEqual(response['Location'],reverse('finding-detail',args=[self.env.pk,self.mine.pk])+'?'+urlencode({'return_to':back}))
+        self.assertNotContains(self.client.get(response['Location']),'Showing the next task')
+
+    def test_next_task_on_the_following_page_uses_the_original_page(self):
+        for index in range(3):
+            self.finding(f'Paged {index}',environment=self.west,owner=self.admin,state='owner_review')
+        back=self.url+'?'+urlencode({'queue':'assigned','page_size':'25'})
+        first=self.client.get(back).context['page']
+        order=[r.pk for r in first]
+        self.assertEqual(order[0],self.mine.pk)
+        response=self.decide_from(self.mine,back)
+        nxt=urlsplit(response['Location'])
+        self.assertEqual(nxt.path,reverse('finding-detail',args=[self.west.pk,order[1]]))
+        page=self.client.get(response['Location'])
+        self.assertTrue(page.context['review_navigation'].get('next'))
+        self.assertFalse(page.context['review_navigation'].get('changed'))
+
     def test_large_queue_uses_database_pagination_without_reading_snapshot_reports(self):
         now=timezone.now()
         Finding.objects.bulk_create([Finding(environment=self.env,name=f'Large {i:05}',path=f'/infra/groups/large-{i}',kind='unused',

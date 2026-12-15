@@ -195,6 +195,10 @@ def finding_detail(request, pk, finding_id):
             elif data['action'] == 'approve' and request.session.get('impact_preview_' + str(finding.pk)) not in (None, str(finding.snapshot_id)):
                 form.add_error(None, 'The snapshot changed since your impact preview. Open Impact preview again before approving.')
             else:
+                from .review_navigation import neighbours, after_decision
+                # Capture the following task before the decision can move this one.
+                # Assigning or reopening starts work on this finding, so it stays open.
+                before = neighbours(request, environment, finding, review_return) if data['action'] in ('approve', 'reject', 'unassign') else {}
                 try:
                     decide(finding, request.user, data['action'], data['note'], data['owner'], data['change_ticket'], data['manual_verified'], data['manual_checks'], data['evidence_reference'])
                 except ValidationError as exc:
@@ -202,8 +206,9 @@ def finding_detail(request, pk, finding_id):
                     record('finding.action_denied', 'Finding', finding.pk, outcome='denied', details={'action': data['action'], 'reason': '; '.join(exc.messages)})
                     form.add_error(None, exc)
                 else:
-                    messages.success(request, 'Workflow action recorded. No NSX configuration was changed.')
-                    return redirect(navigation_url(finding, review_return))
+                    target, progress = after_decision(request, environment, finding, review_return, before)
+                    messages.success(request, ' '.join(filter(None, ['Workflow action recorded. No NSX configuration was changed.', progress])))
+                    return redirect(target)
     from django.contrib.auth import get_user_model
     from .user_labels import user_label, with_identities
     decisions = {stage: dict(decision) for stage, decision in finding.approvals.items()}

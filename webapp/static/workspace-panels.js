@@ -28,6 +28,13 @@
   clearTimeout(loadingTimer);loadingTimer=setTimeout(()=>{status.textContent='Loading is taking longer than expected. Use Open full page to continue.';},15000);
   const loadedFrame=frame;frame.addEventListener('load',()=>{if(frame!==loadedFrame)return;clearTimeout(loadingTimer);try{
    const doc=frame.contentDocument;if(!doc?.querySelector('main'))throw Error();
+   // A review decision that ends the queue returns to the list this panel was opened from:
+   // keep its notices, close the panel and let the close handler refresh the list.
+   if(!embedded&&doc.querySelector('[data-review-board]')&&document.querySelector('[data-review-board]')){
+    const notices=[...doc.querySelectorAll('main > .notice')].map(n=>document.importNode(n,true));
+    const main=document.querySelector('main');if(notices.length&&main){main.querySelectorAll(':scope > .notice').forEach(n=>n.remove());main.prepend(...notices);}
+    dialog.close();return;
+   }
    doc.documentElement.classList.add('workspace-embedded');status.remove();title.textContent=doc.querySelector('h1')?.textContent||'Record details';frame.title=title.textContent;
    frameURL=safeURL(frame.contentWindow.location.href);full.href=frameURL;
    // Navigate related records in this same panel; avoid stacked record drawers.
@@ -97,7 +104,7 @@
  tabs(document.getElementById('saved-approval-sections'));tabs(document.querySelector('[data-live-results]'));
  // Refresh only safe list regions after a record drawer closes; never reload the page.
  document.addEventListener('workspace-panel-closed',async()=>{
-  const roots=[...document.querySelectorAll('#finding-list-results,#activity-results')];if(!roots.length||!window.RefreshRegion)return;
+  const roots=[...document.querySelectorAll('#finding-list-results,#activity-results,#review-results')];if(!roots.length||!window.RefreshRegion)return;
   try{const response=await fetch(location.href,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000),headers:{'X-Requested-With':'task-status'}});if(!response.ok||response.redirected)return;const doc=new DOMParser().parseFromString(await response.text(),'text/html');
    roots.forEach(root=>{const fresh=doc.getElementById(root.id);if(fresh)window.RefreshRegion.replace(root,fresh);});
   }catch(_){} // Existing live status remains the authoritative connectivity indicator.
