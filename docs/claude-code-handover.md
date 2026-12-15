@@ -1,6 +1,6 @@
 # Claude Code project handover
 
-Updated 13 November 2026. Continue development of the Django NSX Security Analyzer
+Updated 15 December 2026. Continue development of the Django NSX Security Analyzer
 workspace from the same checkout. The latest application work makes NSX deletion
 faster and more reliable (shared live scan per run, in-request dependency order,
 paced reads, "Not attempted" for time limits) and hardens collection (publication
@@ -30,16 +30,16 @@ requested. The remaining review backlog is listed under "Suggested next actions"
 | --- | --- |
 | Repository | [vkernel/NSX-Security-Analyzer](https://github.com/vkernel/NSX-Security-Analyzer) |
 | Branch | `development` |
-| Application commit | `937fe7fb4e29849fc4118fb387348b76fa42a37c` |
+| Application commit | `e0e1635cb07f102ec3b9d66921c27e7c2b1a6471` |
 | Application version | `0.5.3`; inspect the build revision as well as the version |
 | Mutable image | `vkernel/nsx-security-analyzer:development` |
-| Pinned image | `vkernel/nsx-security-analyzer:development-937fe7f` |
-| Published image digest | `sha256:dd756dedd4a95ebc9805e4063829cecb49a2312aa8d95f10727c1a6f64ebf66f` |
+| Pinned image | `vkernel/nsx-security-analyzer:development-e0e1635` |
+| Published image digest | `sha256:8a23738a7e30cc09314a2798bc8dd4e9a4ae5e40d1abb18179e6e16276bc5be7` |
 | Platforms | `linux/amd64` and `linux/arm64` |
 | Latest migration | `0070_collection_slots_and_retry` |
 
-These publication results were verified on 17 November 2026 (build date
-`2026-11-17T09:01:41Z`). Recheck mutable tags
+These publication results were verified on 15 December 2026 (build date
+`2026-12-15T14:56:29Z`). Recheck mutable tags
 and the remote branch before a later publication. The handover documentation is
 published separately from the application image. The running cluster's revision
 and migration state must be inspected before claiming that a rollout is complete.
@@ -221,9 +221,26 @@ drawer share `workload_rules.effective_scope` (policy Applied To other than ANY
 takes precedence). Tests: `tests-js/evidence-summary.test.cjs` and
 `inventory.test_workload_rules`.
 
+### Review queue continuation (published in `development-e0e1635`)
+
+After a decision in `finding_detail`, `review_navigation.after_decision` uses the
+neighbours captured before `decide` (`neighbours`, shared with Previous/Next).
+Approve, reject and unassign continue with the task that followed the finding in
+the originating queue when the decision removed it from that list; the original
+return URL (and page) is kept, because the next task takes the finding's place.
+The last task returns to the queue with a remaining count. Assign, reopen and any
+decision that keeps the finding listed stay on the finding. `workspace-panels.js`
+refreshes `#review-results` when the record panel closes, and closes the panel
+(keeping the page notice) when a decision returns to the review board. Tests:
+`inventory.test_reviews_workspace` and `tests-js/workspace-panels.test.cjs`.
+
 ## Verification baseline
 
-The published application baseline (`937fe7f`) passed 1,095 Django tests and
+The published application baseline (`e0e1635`) passed 1,099 Django tests and
+144 JavaScript tests on PostgreSQL 17 on 15 December 2026. Both platform images
+ran fresh migrations to `0070`, the system check and static assets as the non-root
+user against separate empty databases, and both registry platforms were pulled by
+digest. The previous baseline (`937fe7f`) passed 1,095 Django tests and
 142 JavaScript tests on 17 November 2026; the offline collector tests (113, 9
 skipped) last ran on `457a760` and the collector is unchanged since. Both registry platforms ran by digest against separate empty databases:
 non-root user, build revision and date, fresh migrations to `0070`, system check
