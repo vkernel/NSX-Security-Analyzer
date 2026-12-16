@@ -14,6 +14,7 @@ from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
+from .collector import CONTAINER_NOTE
 from .demo_data import scenario
 from .demo_data.transport import DemoNSXClient, FakePool, SyntheticManager, no_network
 from .models import AuditJob, DeletionBatch, Environment, Finding, NamingPolicy, Snapshot
@@ -110,6 +111,17 @@ class LoadDemoDataTests(TestCase):
         self.assertNotIn(segment, direct)
         self.assertEqual(network[segment], 'network_attachment')
         self.assertIn(scenario.GROUPS + 'PRD-ORION-WEB', direct)
+
+    def test_antrea_groups_use_pods_and_never_become_empty_candidates(self):
+        environment = Environment.objects.get(slug='demo-production')
+        report = environment.snapshots.first().report
+        groups = {group['path']: group for group in report['inventory']['groups']}
+        portal, batch = groups[scenario.GROUPS + 'PRD-K8S-PORTAL'], groups[scenario.GROUPS + 'PRD-K8S-BATCH']
+        self.assertEqual((portal['container_membership'], portal['membership']), ('antrea', 'nonempty'))
+        self.assertEqual(len(portal['resolved_membership']['endpoints']['pods']['items']), 2)
+        self.assertEqual(batch['membership'], 'not_supported')
+        self.assertIn(CONTAINER_NOTE, batch['notes'])
+        self.assertFalse(Finding.objects.filter(environment=environment, path__in=[portal['path'], batch['path']], kind='empty_group').exists())
 
     def test_review_workflow_stages_and_cancelled_preview(self):
         states = set(Finding.objects.values_list('workflow_state', flat=True))

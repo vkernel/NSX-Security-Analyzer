@@ -279,3 +279,24 @@ test('status badges read as sentence case while actions and markers keep their s
  const badge=w.evidenceBadge('NOT_COLLECTED');assert.equal(badge.textContent,'Not collected');assert.equal(badge.dataset.tone,'warning');
  assert.equal(w.evidenceBadge('partial').textContent,'Partial');assert.equal(w.evidenceBadge('Enabled').textContent,'Enabled');
  assert.equal(w.evidenceBadge('DROP','action').textContent,'DROP');assert.equal(w.evidenceBadge('NOT','marker').textContent,'NOT');dom.window.close();});
+
+test('Antrea group members lead with pods and explain that other lists are not evidence of emptiness',async()=>{
+  const dom=setup(),w=dom.window,d=w.document,body=d.getElementById('detail-body'),calls=[];
+  const marker=d.createElement('div');marker.dataset.serverTable='';d.body.append(marker);
+  w.reportData=async(_,query)=>{calls.push(query);return query.section==='pods'
+    ?{status:'complete',notes:[],items:[{name:'portal-web-0',identity:'pod-0',namespace:'portal',container_cluster_id:'c1'}],has_next:false,page:0,saved_count:1}
+    :{status:'not_applicable',notes:['Antrea groups contain pods'],items:[],has_next:false,page:0,saved_count:0};};
+  body.evidenceGeneration={};
+  w.objectMembershipTables(body,{kind:'group',path:'/infra/domains/default/groups/k8s',container_membership:'antrea'});
+  body.querySelector('.evidence-reference-tables').dispatchEvent(new w.Event('evidence-visible'));
+  await tick();await tick();await tick();
+  assert.match(body.querySelector('.evidence-callout').textContent,/Antrea group.*Members are Kubernetes pods/);
+  assert.deepEqual([...body.querySelectorAll('.evidence-category-tabs button')].map(b=>b.textContent).slice(0,2),['Pods','VMs']);
+  assert.equal(calls[0].section,'pods');
+  const table=body.querySelector('table');
+  assert.deepEqual([...table.querySelectorAll('thead th')].map(th=>th.textContent),['Pod','Namespace','Cluster']);
+  assert.match(table.querySelector('tbody').textContent,/portal-web-0.*portal.*c1/);
+  w.objectMembershipTables(body,{kind:'group',path:'/infra/domains/default/groups/web'});
+  assert.equal(body.querySelectorAll('.evidence-callout').length,1);
+  dom.window.close();
+});

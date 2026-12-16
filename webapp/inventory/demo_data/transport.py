@@ -15,7 +15,7 @@ from .. import collector
 from .scenario import DOMAIN, ENFORCEMENT_POINT, GROUPS, POLICIES, SEGMENTS
 
 MEMBER_ENDPOINTS = {'virtual-machines', 'ip-addresses', 'logical-ports', 'segment-ports',
-                    'logical-switches', 'segments', 'vifs'}
+                    'logical-switches', 'segments', 'vifs', 'pods'}
 
 
 class NetworkBlocked(OSError):
@@ -177,6 +177,8 @@ class SyntheticManager:
             segments = {segment['path']: segment for segment in inv.segments}
             rows = [{key: segments[path][key] for key in ('resource_type', 'id', 'display_name', 'path')}
                     for path in sorted(inv.segment_paths(group_path)) if path in segments]
+        elif endpoint == 'pods':
+            rows = list(inv.pods.get(group_path, []))  # NSX returns an empty list for other group types.
         else:
             rows = []
         return 200, page(rows, params)

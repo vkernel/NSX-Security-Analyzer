@@ -1063,8 +1063,12 @@ examples.forEach((_,index) => {
             self.assertEqual(row["membership"], "not_supported")
             self.assertEqual(row["audit_exclusions"], [])
         self.assertEqual(report["objects"][0]["referenced_by"], [antrea["path"]])
-        # Mandatory first pages are reused for details; one read of the DFW exclusion list.
-        self.assertEqual(client.get.call_count, 13)
+        self.assertEqual([row.get("container_membership") for row in report["inventory"]["groups"]],
+                         [None, "antrea", "kubernetes"])
+        # Mandatory first pages are reused for details; one read of the DFW exclusion list
+        # and one pod member read per container group (empty pods never prove emptiness).
+        self.assertEqual(client.get.call_count, 15)
+        self.assertEqual(sum(call.args[0].endswith("/members/pods") for call in client.get.call_args_list), 2)
         html = rendered_document(report)
         self.assertNotIn('Antrea / container groups excluded', html)
         self.assertIn('class="sort-key"', html)

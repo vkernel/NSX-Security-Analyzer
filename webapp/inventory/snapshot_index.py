@@ -13,7 +13,7 @@ from .models import Snapshot, SnapshotPanel, SnapshotPresentation, SnapshotRecor
 
 LABELS = {'referenced':'Referenced', 'unused_candidate':'Unused candidate', 'empty':'Empty',
           'nonempty':'Has members', 'unknown':'Unknown', 'not_applicable':'Not applicable',
-          'not_assessed':'Not assessed', 'not_supported':'Not supported', 'zero_hits':'Zero recorded hits',
+          'not_assessed':'Not assessed', 'not_supported':'Not checked', 'zero_hits':'Zero recorded hits',
           'traffic_recorded':'Traffic recorded', 'has_rules':'Has rules', 'both':'VMs and groups',
           'vm_only':'VM use', 'group_only':'Group use', 'other_only':'Other resource use'}
 
@@ -41,9 +41,12 @@ def columns(view, row, include_evidence=True):
         second = row.get('tag_count') if view == 'scopes' else LABELS.get(row.get('status'), row.get('status', ''))
         values = [identity, second, row.get('vm_count'), row.get('group_count'), row.get('other_count', 0)]
     elif view == 'inventory':
-        values = [identity, row.get('inventory_type', 'Group' if row.get('kind') == 'group' else 'Custom service'),
+        container = {'antrea': 'Antrea', 'kubernetes': 'Kubernetes'}.get(row.get('container_membership'))
+        membership = ('Container membership not checked' if container and row.get('membership') != 'nonempty'
+                      else LABELS.get(row.get('membership'), row.get('membership', '')))
+        values = [identity, row.get('inventory_type', 'Group' if row.get('kind') == 'group' else 'Custom service') + (f' ({container})' if container else ''),
                   LABELS.get(row.get('usage'), row.get('usage', '')),
-                  LABELS.get(row.get('membership'), row.get('membership', '')) + ' ' + flatten(row.get('membership_definition', {}).get('methods', []))]
+                  membership + ' ' + flatten(row.get('membership_definition', {}).get('methods', []))]
     else:
         policy = 'rule_count' in row
         values = [identity, row.get('category') if policy else row.get('policy_name'),

@@ -3,6 +3,12 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 ENDPOINTS = ('virtual-machines', 'ip-addresses', 'logical-ports', 'logical-switches')
+# Read only for Antrea/Kubernetes groups: GET <group>/members/pods (read-only).
+POD_ENDPOINT = 'pods'
+SECTIONS = ENDPOINTS + (POD_ENDPOINT,)
+ANTREA_NOT_APPLICABLE = 'Antrea groups contain pods and IP blocks, not VMs, ports or segments.'
+POD_EMPTY_NOTE = ('NSX computes Antrea effective members only for groups used in distributed firewall rules; '
+                  'an empty pod list does not show that the group is empty.')
 PAGE_SIZE = 1000
 MEMBER_LIMIT = 10000
 
@@ -14,6 +20,10 @@ def member_record(value, endpoint):
         raise ValueError('Malformed member identity')
     fields = ('external_id', 'id', 'path', 'display_name', 'ip_address', 'ip_addresses',
               'realization_specific_identifier', 'compute_ids')
+    if endpoint == POD_ENDPOINT:
+        # Pod records vary by NSX version; keep only scalar context fields that are present.
+        fields += ('resource_type', 'namespace', 'namespace_id', 'namespace_name', 'container_cluster_id',
+                   'cluster_id', 'cluster_name', 'container_project_id')
     row = {key: value[key] for key in fields if key in value}
     identity = next((row[key] for key in ('external_id', 'path', 'id', 'realization_specific_identifier', 'ip_address')
                      if isinstance(row.get(key), str) and row[key]), None)
@@ -41,7 +51,11 @@ def endpoint_plan(group):
                 pass
             else:
                 return ('ip-addresses',), values
-    return membership_endpoints(group), None
+    from .collector import container_group
+    kind = container_group(group)
+    if kind == 'antrea':
+        return ('ip-addresses', POD_ENDPOINT), None
+    return membership_endpoints(group) + ((POD_ENDPOINT,) if kind else ()), None
 
 
 def collect(client, group, *, probe=None, testing=False, limit=MEMBER_LIMIT, budget=None):
@@ -51,11 +65,12 @@ def collect(client, group, *, probe=None, testing=False, limit=MEMBER_LIMIT, bud
     budget = budget or DetailBudget().group(group['path'])
     planned, configured = endpoint_plan(group)
     evidence = {'version': 1, 'checked_at': datetime.now(timezone.utc).isoformat(), 'endpoints': {}}
-    for endpoint in ENDPOINTS:
+    for endpoint in ENDPOINTS + ((POD_ENDPOINT,) if POD_ENDPOINT in planned else ()):
         result = {'status': 'unavailable', 'items': [], 'reported_count': None, 'notes': []}
         evidence['endpoints'][endpoint] = result
         if endpoint not in planned:
-            result.update(status='not_applicable', notes=['This member category does not apply to the saved simple definition.'])
+            result.update(status='not_applicable', notes=[ANTREA_NOT_APPLICABLE if POD_ENDPOINT in planned
+                          else 'This member category does not apply to the saved simple definition.'])
             continue
         if configured is not None:
             result.update(status='configured', items=[member_record(value, endpoint) for value in dict.fromkeys(configured)],
@@ -132,11 +147,15 @@ def collect(client, group, *, probe=None, testing=False, limit=MEMBER_LIMIT, bud
         except (AuditError, ValueError) as exc:
             code = getattr(exc, 'status_code', None)
             result['notes'].append('Membership read failed' + (f' (HTTP {code}).' if code else ': ' + str(exc)))
-            if not seen and code in (405, 501):
+            if not seen and (code in (405, 501) or (endpoint == POD_ENDPOINT and code in (400, 404))):
                 result['status'] = 'not_supported'
+                if endpoint == POD_ENDPOINT:
+                    result['notes'].append('This NSX Manager does not provide pod member lists for groups.')
         result['items'] = sorted(seen.values(), key=lambda row: (row['name'].casefold(), row['identity']))
         if result['status'] == 'unavailable' and (seen or result['notes'] and testing):
             result['status'] = 'partial'
+        if endpoint == POD_ENDPOINT and result['status'] == 'complete' and not seen:
+            result['notes'].append(POD_EMPTY_NOTE)
         result['notes'] = list(dict.fromkeys(result['notes']))
     return evidence
 

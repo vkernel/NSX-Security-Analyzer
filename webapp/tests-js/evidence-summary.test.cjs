@@ -60,3 +60,14 @@ test('rule cards show saved fields with NOT and From policy, counters, and repla
   assert.equal(panel.querySelector('.rule-field-rows .evidence-value[title]')?.title,'/infra/domains/default/groups/web');
   dom.window.close();
 });
+
+test('Antrea groups say container membership is not checked unless pods were found',()=>{
+  const dom=setup(),w=dom.window,d=w.document,body=d.getElementById('detail-body');
+  w.workspaceEvidence(body,'Group',{kind:'group',membership:'not_supported',container_membership:'antrea',usage:'referenced',referenced_by:['/r']});
+  assert.deepEqual([...summary(d).querySelectorAll('.evidence-badges .pill')].map(p=>p.textContent),['Container membership not checked','Referenced','Antrea group']);
+  body.replaceChildren();w.workspaceEvidence(body,'Group',{kind:'group',membership:'nonempty',container_membership:'antrea',usage:'referenced',referenced_by:['/r']});
+  assert.deepEqual([...summary(d).querySelectorAll('.evidence-badges .pill')].map(p=>p.textContent),['Has members','Referenced','Antrea group']);
+  body.replaceChildren();w.workspaceEvidence(body,'Group',{kind:'group',membership:'not_supported',usage:'referenced',referenced_by:['/r']});
+  assert.equal(summary(d).querySelector('.evidence-badges .pill').textContent,'Membership not checked');
+  dom.window.close();
+});

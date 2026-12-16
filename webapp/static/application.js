@@ -6,7 +6,7 @@
      labels, never raw stored strings; unknown and partial evidence never look empty. */
   const STATES={
     power_state:{VM_RUNNING:['Running','ok'],VM_STOPPED:['Powered off','neutral'],VM_SUSPENDED:['Suspended','neutral'],UNKNOWN:['Power state unknown','warn']},
-    membership:{nonempty:['Has members','ok'],empty:['Empty','neutral'],unknown:['Membership unknown','warn'],not_assessed:['Membership not assessed','neutral']},
+    membership:{nonempty:['Has members','ok'],empty:['Empty','neutral'],unknown:['Membership unknown','warn'],not_assessed:['Membership not assessed','neutral'],not_supported:['Membership not checked','neutral']},
     usage:{referenced:['Referenced','ok'],unused_candidate:['No references found','warn'],unknown:['Usage unknown','warn'],not_assessed:['Usage not assessed','neutral']},
     hit_status:{traffic_recorded:['Traffic recorded','ok'],zero_hits:['Zero recorded hits','warn'],not_supported:['Counters not supported','neutral'],unknown:['Activity unknown','warn']},
     action:{ALLOW:['Allow','ok'],DROP:['Drop','bad'],REJECT:['Reject','bad'],JUMP_TO_APPLICATION:['Jump to application','neutral']},
@@ -20,6 +20,7 @@
   const pill=(text,tone)=>make('span',text,'pill evidence-pill '+(tone||'neutral'));
   function stateFor(row,key){
     const value=row[key];if(value===undefined||value===null||value==='')return null;
+    if(key==='membership'&&row.container_membership&&value!=='nonempty')return ['Container membership not checked','neutral'];
     const table=key==='status'?(row.rule_count!==undefined?STATES.policy_status:row.inventory_type==='Tag'?STATES.tag_status:null):STATES[key];
     if(!table)return null;
     const found=table[String(value)];return found||[humanize(value),'neutral'];
@@ -30,6 +31,7 @@
       if(key==='membership'&&row.membership==='not_applicable')continue;
       const state=stateFor(row,key);if(state)badges.append(pill(...state));
     }
+    if(row.container_membership)badges.append(pill(row.container_membership==='antrea'?'Antrea group':'Kubernetes members','neutral'));
     if(Array.isArray(row.finding_assessments))for(const label of new Set(row.finding_assessments.map(item=>item?.label).filter(Boolean)))badges.append(pill(label,/eligible/i.test(label)?'info':'neutral'));
     if(badges.children.length)nodes.push(badges);
     // Evidence strip: one tile per saved evidence kind, with its own completeness.

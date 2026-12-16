@@ -13,7 +13,7 @@ def inventory_issue(warning):
     kinds, path, scope = ALL, '', 'Unclassified inventory'
     if endpoint == '/infra/realized-state/virtual-machines':
         kinds, scope = VM, 'VM inventory'
-    elif re.fullmatch(r'/infra/domains/[^/]+/groups/[^/]+/members/(virtual-machines|ip-addresses|logical-ports|logical-switches)', endpoint):
+    elif re.fullmatch(r'/infra/domains/[^/]+/groups/[^/]+/members/(virtual-machines|ip-addresses|logical-ports|logical-switches|pods)', endpoint):
         kinds, path, scope = VM, endpoint.split('/members/')[0], 'Group membership'
     elif re.fullmatch(r'/infra/domains/[^/]+/security-policies/[^/]+/rules', endpoint):
         kinds, scope = FIREWALL, 'Firewall rule inventory'

@@ -565,6 +565,33 @@ def group_definition(group):
 
 
 MEMBERSHIP_ENDPOINTS = ("ip-addresses", "virtual-machines", "logical-ports", "logical-switches")
+# Kubernetes/Antrea member types resolve to pods, which the VM and network endpoints never list.
+CONTAINER_MEMBER_TYPES = frozenset({"Pod", "Namespace", "Service", "Cluster"})
+CONTAINER_NOTE = ("Antrea/Kubernetes group: members are pods, which the VM, IP, port and segment checks do not list. "
+                  "NSX computes Antrea effective members only for groups used in distributed firewall rules, so an "
+                  "empty pod list does not show that the group is empty.")
+
+
+def container_group(group):
+    """'antrea' for Antrea groups, 'kubernetes' for groups with Kubernetes member types, else None.
+
+    Only the group's own definition is inspected; nested container groups stay a scope limitation.
+    """
+    types = group.get("group_type") or []
+    if isinstance(types, str):
+        types = [types]
+    if any(str(kind).casefold() == "antrea" for kind in types):
+        return "antrea"
+    def visit(value):
+        if isinstance(value, list):
+            return any(visit(child) for child in value)
+        if not isinstance(value, dict):
+            return False
+        kind = value.get("member_type")
+        if isinstance(kind, str) and (kind in CONTAINER_MEMBER_TYPES or kind.startswith(("Kubernetes", "Antrea"))):
+            return True
+        return visit(value.get("expressions", []))
+    return "kubernetes" if visit(group.get("expression", [])) else None
 
 
 class MembershipProbe:
@@ -797,6 +824,17 @@ def membership(client, group, group_inventory=None, scope=None, vm_fast=False):
         return "nonempty", ["Contains explicit IP/MAC members"]
     hints = getattr(client, "membership_hints", {})
     previous = hints.get(group["path"]) if isinstance(hints, dict) else None
+    if container_group(group):
+        # Pods are the members of Antrea/Kubernetes groups. One read-only page is kept for
+        # browsing. Only a positive result is evidence; empty or failed reads change nothing.
+        try:
+            page = client.get(group["path"] + "/members/pods", {"page_size": 1000})
+            count = page.get("result_count") if isinstance(page, dict) else None
+            if isinstance(page, dict) and isinstance(page.get("results"), list) and (
+                    page["results"] or (type(count) is int and count > 0)):
+                return "nonempty", ["Resolved members found: pods"]
+        except AuditError:
+            pass
     planned_endpoints = membership_endpoints(group)
     fast = vm_fast and vm_fast_eligible(group) and not issues and not limitations
     order = ['virtual-machines', 'ip-addresses', 'logical-ports'] if fast else membership_order(group, previous)
@@ -2035,6 +2073,13 @@ def audit(client, workers=4, testing=False, progress=None):
                   else membership(probe, group, group_inventory, scopes[group['path']], vm_fast=fast))
         from .resolved_membership import collect as collect_members
         resolved_members[group['path']] = collect_members(client, group, probe=probe, testing=testing, budget=group_budget)
+        if container_group(group):
+            pods = resolved_members[group['path']]['endpoints'].get('pods', {})
+            if result[0] != 'nonempty' and pods.get('items'):
+                # Positive pod evidence wins; an empty pod list never establishes emptiness.
+                result = ('nonempty', ['Resolved members found: pods'])
+            elif result[0] != 'nonempty':
+                result = (result[0], list(dict.fromkeys(list(result[1]) + [CONTAINER_NOTE])))
         if group['path'] in network_targets:
             network_probes[group['path']] = probe
         used = bool(result[0] == 'empty' and fast and probe.calls == 1)
@@ -2237,6 +2282,8 @@ def audit(client, workers=4, testing=False, progress=None):
                 if is_group:
                     row["membership_definition"] = group_definition(obj)
             row["inventory_type"] = "Group" if is_group else "Built-in service" if reasons else "Custom service"
+            if is_group and container_group(obj):
+                row["container_membership"] = container_group(obj)
             row["audit_exclusions"] = reasons
             row["configuration"] = {k: v for k, v in obj.items() if not k.startswith("_")}
             row["unique_id"] = obj.get("unique_id")
@@ -3079,7 +3126,7 @@ table{min-width:760px}th{line-height:1.5}td{padding:15px 14px}.path{line-height:
   const types = {group:'Groups',custom_service:'Custom services',dfw_policy:'DFW policies',dfw_rule:'DFW rules'};
   const labels = {referenced:['green','Referenced'],unused_candidate:['amber','Unused candidate'],empty:['amber','Empty'],
     nonempty:['green','Has members'],unknown:['purple','Unknown'],not_applicable:['gray','Not applicable'],not_assessed:['gray','Not assessed'],
-    not_supported:['gray','Not supported'],zero_hits:['amber','Zero recorded hits'],traffic_recorded:['green','Traffic recorded'],has_rules:['green','Has rules']};
+    not_supported:['gray','Not checked'],zero_hits:['amber','Zero recorded hits'],traffic_recorded:['green','Traffic recorded'],has_rules:['green','Has rules']};
   const badge = status => {
     const [color,label] = labels[status] || ['gray',status];
     return '<span class="badge '+color+'">'+esc(label)+'</span>';
@@ -3253,7 +3300,8 @@ table{min-width:760px}th{line-height:1.5}td{padding:15px 14px}.path{line-height:
     const rowPopup = (title, content, label='View details') => includeEvidence ? popup(title,content,label)
       : '<button type="button" class="detail-button" aria-haspopup="dialog" data-evidence-row="'+id+'" data-title="'+esc(title)+'">'+esc(label)+'</button>';
     const {view,data:r} = rowPool[id];
-    const object = '<strong>'+esc(r.name)+'</strong>'+((r.audit_exclusions || []).length ? '<br><span class="badge gray">Excluded from findings</span>' : '')+ruleIdentity(r)+(r.policy_rule_id === undefined ? '<code class="path">'+esc(r.path)+'</code>' : '');
+    const container = r.container_membership ? '<span class="badge gray">'+(r.container_membership === 'antrea' ? 'Antrea' : 'Kubernetes')+'</span>' : '';
+    const object = '<strong>'+esc(r.name)+'</strong>'+((r.audit_exclusions || []).length || container ? '<br>' : '')+((r.audit_exclusions || []).length ? '<span class="badge gray">Excluded from findings</span> ' : '')+container+ruleIdentity(r)+(r.policy_rule_id === undefined ? '<code class="path">'+esc(r.path)+'</code>' : '');
     let cells;
     if (view === 'vms') {
       const links = (items,anchor) => '<ul>'+(items || []).map(item=>'<li><a href="#'+anchor+'">'+esc(item.name || item.tag || item.path)+'</a>'+code(item.path || item.scope || '')+'</li>').join('')+'</ul>';
@@ -3271,14 +3319,14 @@ table{min-width:760px}th{line-height:1.5}td{padding:15px 14px}.path{line-height:
         ? '<details data-evidence-section="relationships"><summary>'+number(r.referenced_by.length)+' reference(s)</summary><ul>'+r.referenced_by.map(p=>'<li>'+esc(references.get(p)?.name || '')+ruleIdentity(references.get(p) || {})+code(p)+'</li>').join('')+'</ul></details>'
         : '<span class="muted">No configuration references found.</span>';
       const definition = r.membership_definition;
-      let membership = badge(r.membership);
+      let membership = r.container_membership && r.membership !== 'nonempty' ? '<span class="badge gray">Container membership not checked</span>' : badge(r.membership);
       if (definition) {
         membership += '<p>'+esc(definition.methods.join(', '))+'</p>';
         if (includeEvidence) evidence += '<details data-evidence-section="technical"><summary>Membership definition</summary>'
           + '<p>Configured criteria; these are not resolved members. The full definition preserves AND/OR logic.</p>'
           + notes(definition.criteria) + '<pre><code>'+esc(JSON.stringify(definition.definition,null,2))+'</code></pre></details>';
       }
-      cells = [object,esc(r.inventory_type || (r.kind==='group'?'Group':'Custom service')),badge(r.usage),membership,rowPopup(r.name+' — Evidence & notes',evidence+notes(r.notes),'View evidence'+((r.notes?.length || r.notes_count)?' & notes':''))];
+      cells = [object,esc((r.inventory_type || (r.kind==='group'?'Group':'Custom service'))+(r.container_membership ? ' ('+(r.container_membership === 'antrea' ? 'Antrea' : 'Kubernetes')+')' : '')),badge(r.usage),membership,rowPopup(r.name+' — Evidence & notes',evidence+notes(r.notes),'View evidence'+((r.notes?.length || r.notes_count)?' & notes':''))];
     } else {
       let context,status,count,evidence;
       if ('rule_count' in r) {

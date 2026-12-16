@@ -283,15 +283,26 @@
     const categoriesList=[['virtual-machines','VMs',row.network_membership_version===1?'Direct VM members':'Resolved VM members'],
       ...(row.network_membership_version===1?[['network-virtual-machines','Attached VMs','VMs through member ports']]:[]),
       ['ip-addresses','IP addresses','IP members'],['logical-ports','Ports','Resolved port members'],['logical-switches','Segments','Resolved segment members']];
+    // Antrea/Kubernetes groups resolve to pods; lead with them and keep the other lists for completeness.
+    if(row.container_membership)categoriesList.unshift(['pods','Pods','Pod members']);
+    const podColumns=[{label:'Pod',cell:item=>window.evidenceObject(body,item,null)},
+      {label:'Namespace',cell:item=>item.namespace_name||item.namespace||'Not recorded'},
+      {label:'Cluster',cell:item=>{const value=make('code',item.cluster_name||item.container_cluster_id||item.cluster_id||'Not recorded');value.className='evidence-member-identity';return value;}}];
     const entries=categoriesList.map(([section,label,title])=>{
       const saved=page=>window.reportData(null,{op:'group-members',path:row.path,section,page});
       const attachedColumns=[{label:'VM / identity',cell:item=>{
         const object=columns[0].cell(item),identity=make('code',item.external_id||item.id||item.identity||'Not recorded');identity.className='evidence-member-identity';object.append(identity);return object;
       }},{label:'Network attachment',cell:window.networkAttachmentCell}];
-      const table=window.evidenceTable({title,columns:section==='network-virtual-machines'?attachedColumns:columns,current,compactMembership:true,empty:section==='network-virtual-machines'?'No verified VM attachment links were saved.':'NSX returned no members for this category.',load:page=>section==='virtual-machines'?source.load('',page,()=>saved(page)):saved(page)});
+      const table=window.evidenceTable({title,columns:section==='network-virtual-machines'?attachedColumns:section==='pods'?podColumns:columns,current,compactMembership:true,empty:section==='network-virtual-machines'?'No verified VM attachment links were saved.':section==='pods'?'NSX returned no pods. NSX lists Antrea pods only for groups used in firewall rules, so this does not show that the group is empty.':'NSX returned no members for this category.',load:page=>section==='virtual-machines'?source.load('',page,()=>saved(page)):saved(page)});
       if(section==='virtual-machines'){table.panel.prepend(source.panel);source.register(table);}
       return {...table,label,show:()=>queueMicrotask(table.show)};
     });
+    if(row.container_membership){
+      const callout=make('div');callout.className='evidence-callout';callout.dataset.evidenceSection='members';callout.setAttribute('role','note');
+      callout.append(make('strong',row.container_membership==='antrea'?'Antrea group':'Kubernetes member criteria'),
+        make('p','Members are Kubernetes pods. VM, IP, port and segment lists do not show whether this group is empty; the Pods list shows pods NSX reported during collection.'));
+      body.append(callout);
+    }
     const note=make('p',row.network_membership_version===1?'VMs: direct membership · Attached VMs: saved interface links.':'VMs: saved or current NSX · IPs, ports and segments: saved evidence only; not VM membership.');note.className='evidence-member-help';note.dataset.evidenceSection='members';
     const categories=window.evidenceCategories(entries);categories.dataset.evidenceSection='members';categories.querySelector('nav').setAttribute('aria-label','Member categories');
     body.append(note,categories);

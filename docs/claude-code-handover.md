@@ -221,6 +221,22 @@ drawer share `workload_rules.effective_scope` (policy Applied To other than ANY
 takes precedence). Tests: `tests-js/evidence-summary.test.cjs` and
 `inventory.test_workload_rules`.
 
+### Antrea and Kubernetes groups (development, not yet published)
+
+`collector.container_group` returns `antrea` (Group Type Antrea) or `kubernetes` (own
+expression uses Pod, Namespace, Service, Cluster or Kubernetes*/Antrea* member types).
+`membership()` probes `<group>/members/pods` (page size 1000) first for those groups:
+pods found → `nonempty`; empty, 404 or 403 change nothing, so the Antrea limitation keeps
+them `not_supported` and `check_membership` adds `CONTAINER_NOTE`. `resolved_membership`
+saves a `pods` endpoint (reusing the probe page; Antrea groups mark VM/port/segment lists
+not applicable), `group_memberships.read` serves `section=pods`, rows carry
+`container_membership`, and the list, index columns and drawer show the Antrea/Kubernetes
+tag and "Container membership not checked". NSX computes Antrea effective members only
+for groups used in DFW rules, so an empty pod list is never negative evidence. The demo
+Production NSX has `PRD-K8S-PORTAL` (2 pods) and `PRD-K8S-BATCH` (none). Tests:
+`test_container_membership`, `test_demo_data`, `tests-js/evidence-summary` and
+`evidence-tables`.
+
 ### DFW exclusion list (development, not yet published)
 
 `collector.read_exclusion_list` reads `/infra/settings/firewall/security/exclude-list`

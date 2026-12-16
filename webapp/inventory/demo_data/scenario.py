@@ -124,6 +124,7 @@ class Inventory:
     unreadable_groups: set = field(default_factory=set)
     unsupported_statistics: set = field(default_factory=set)
     exclusion_members: list = field(default_factory=list)  # DFW exclusion list (Settings › Exclusion List).
+    pods: dict = field(default_factory=dict)  # Antrea group path -> effective pod members.
     addresses: dict = field(default_factory=dict)
 
     @property
@@ -432,6 +433,18 @@ def _groups(inventory, apps):
     if p.special_groups:
         inventory.exclusion_members.append(_group(inventory, f'{code}-BACKUP-APPLIANCES', f'{code}-BACKUP-APPLIANCES',
                                                   all_of(env, condition('role', 'backup')), 'Backup appliances excluded from DFW'))
+    if p.special_groups:
+        # Antrea groups: members are Kubernetes pods, which VM and network lists never show.
+        cluster = ident(p.key, 'antrea-cluster', code)
+        def pod_condition(value):
+            return {'resource_type': 'Condition', 'member_type': 'Pod', 'key': 'Tag', 'operator': 'EQUALS', 'value': value}
+        portal = _group(inventory, f'{code}-K8S-PORTAL', f'{code}-K8S-PORTAL-PODS', [pod_condition('app|portal')],
+                        'Antrea: portal pods', group_type=['ANTREA'])
+        inventory.pods[portal] = [
+            {'resource_type': 'ContainerPod', 'display_name': f'portal-web-{index}', 'external_id': ident(p.key, 'pod', f'portal-{index}'),
+             'namespace': 'portal', 'container_cluster_id': cluster} for index in range(2)]
+        _group(inventory, f'{code}-K8S-BATCH', f'{code}-K8S-BATCH-PODS', [pod_condition('app|batch')],
+               'Antrea: batch jobs (not used in firewall rules)', group_type=['ANTREA'])
     retired = apps[3][1] if len(apps) > 3 else apps[-1][1]
     inventory.retired = _group(inventory, f'{code}-{retired.upper()}-V1', f'{code}-{retired.upper()}-V1',
                                all_of(env, condition('app', retired + '-v1')), 'Previous release, no workloads')

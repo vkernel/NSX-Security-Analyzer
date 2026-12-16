@@ -442,6 +442,11 @@ treated as referenced and kept out of cleanup reviews. If the service account ca
 read it, unreferenced groups get unknown usage and group deletion is blocked until
 the list can be verified. The application never changes the exclusion list.
 
+For Antrea and Kubernetes groups, collection also reads the group's pod members
+(`<group>/members/pods`, one request per container group). Only pods that are found
+count as members; an empty pod list, a denied read or an NSX Manager without this
+endpoint leaves membership "not checked", never empty.
+
 Optional deletion uses the saved environment
 credentials with their existing NSX permissions; a read-only NSX account cannot
 perform it. Only application administrators can request and confirm deletion.
