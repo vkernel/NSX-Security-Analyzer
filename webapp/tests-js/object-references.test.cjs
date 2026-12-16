@@ -7,10 +7,10 @@ const RULES = {items: [
   {name: 'Via nested', path: '/p/a/rules/2', action: 'DROP', nsx_order: {rule_sequence: 20}, field_matches: [{field: 'Source', group: {path: '/g/parent', name: 'parent'}, excluded: false}]},
 ], has_next: false};
 
-async function fixture() {
+async function fixture(others = []) {
   const dom = new JSDOM(`<body><main><div class="report-content"><section id="object-references"><div data-object-references></div></section></div></main></body>`, {url: 'https://example.test/snapshots/s1/?browse=1#object-references', runScripts: 'outside-only'});
   const w = dom.window, calls = [], exports = [];
-  w.reportData = async (_, params) => { calls.push(params); return params.op === 'reference-objects' ? {items: [GROUP]} : params.section === 'objects' ? {items: [], has_next: false} : RULES; };
+  w.reportData = async (_, params) => { calls.push(params); return params.op === 'reference-objects' ? {items: [GROUP]} : params.section === 'objects' ? {items: others, has_next: false} : RULES; };
   w.referenceExportControl = (identity, entries) => { exports.push({identity, entries}); const node = w.document.createElement('div'); node.className = 'reference-export-toolbar'; return node; };
   w.eval(source);
   for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve, 0));
@@ -43,4 +43,15 @@ test('switching to services searches custom services and clears the selection', 
   assert.equal(calls.at(-1).kind, 'custom_service');
   assert.equal(d.querySelector('.reference-export').hidden, true);
   w.close();
+});
+
+test('settings references such as the DFW exclusion list are named text, not object links', async () => {
+  const exclusion = {path: '/infra/settings/firewall/security/exclude-list', name: 'Distributed Firewall › Settings › Exclusion List', navigable: false};
+  const parent = {path: '/g/parent', name: 'parent', navigable: true};
+  const {d} = await fixture([exclusion, parent]);
+  d.querySelector('.reference-suggestion').click(); await settle();
+  const items = [...d.querySelectorAll('.reference-others li')];
+  assert.equal(items.length, 2);
+  assert.equal(items[0].textContent, exclusion.name); assert.equal(items[0].querySelector('button'), null); assert.equal(items[0].title, exclusion.path);
+  assert.equal(items[1].querySelector('button.evidence-object-link').textContent, 'parent');
 });

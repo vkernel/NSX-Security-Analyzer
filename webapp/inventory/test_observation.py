@@ -65,6 +65,18 @@ class ObservationTests(TestCase):
         self.collect(4, data)
         self.assertEqual(self.finding().qualification, 'insufficient')
 
+    def test_exclusion_list_member_clears_an_empty_group_finding_with_its_reason(self):
+        from .collector import EXCLUSION_REASON
+        for day in (0, 1, 2):
+            self.collect(day)
+        self.assertEqual(self.finding().qualification, 'eligible')
+        data = report(); data['objects'][0]['audit_exclusions'] = [EXCLUSION_REASON]
+        self.collect(3, data)
+        finding = self.finding()
+        self.assertEqual(finding.qualification, 'cleared')
+        self.assertIn('DFW exclusion list', finding.qualification_reason)
+        self.assertFalse(Finding.objects.filter(environment=self.env, qualification='eligible').exists())
+
     def test_override_zero_days_and_policy_permissions(self):
         FindingPolicy.objects.create(scope=str(self.env.pk), environment=self.env, empty_group_days=0)
         self.collect(0)

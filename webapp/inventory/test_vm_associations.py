@@ -127,7 +127,8 @@ def synthetic_collection(vm_count=2, real_groups=4):
         'rule_id':42, 'policy_rule_id':'r','source_groups':[GP+'3'],'destination_groups':['ANY'],
         'scope':['ANY'],'services':['ANY'],'action':'ALLOW','disabled':False,'hit_status':'unknown','notes':[]}
     with patch.object(collector,'verified_configuration_search',return_value=(groups,{'mode':'all_types'})), \
-         patch.object(collector,'audit_dfw',return_value=({'rules':[rule],'policies':[], 'errors':[]},[])):
+         patch.object(collector,'audit_dfw',return_value=({'rules':[rule],'policies':[], 'errors':[]},[])), \
+         patch.object(collector,'read_exclusion_list',side_effect=lambda client:{'status':'complete','members':[]}):
         report = collector.audit(client, workers=4)
     return report, client
 

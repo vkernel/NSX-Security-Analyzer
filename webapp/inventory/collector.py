@@ -1082,6 +1082,70 @@ def policy_statistics(client, policy, rules, defer_fallback=False):
 BULK_SECOND_PROBE_LIMIT = 6
 
 
+EXCLUSION_LIST_PATH = "/infra/settings/firewall/security/exclude-list"
+EXCLUSION_LIST_LABEL = "Distributed Firewall › Settings › Exclusion List"
+EXCLUSION_REASON = "DFW exclusion list member"
+EXCLUSION_NOTE = ("On the DFW exclusion list: members bypass distributed firewall enforcement. "
+                  "An empty group here means no workloads are excluded; it is not a cleanup candidate.")
+
+
+def read_exclusion_list(client):
+    """One read-only GET of the DFW exclusion list; members bypass DFW enforcement.
+
+    Only "complete" (or NSX reporting that no exclusion list object exists) is a
+    usable negative. Access or transport failures leave exclusion-list use unknown."""
+    base = {"path": EXCLUSION_LIST_PATH, "members": [], "read_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        data = client.get(EXCLUSION_LIST_PATH)
+    except AuditError as exc:
+        if exc.status_code == 404:
+            return dict(base, status="not_found", note="NSX reported no exclusion list object.")
+        return dict(base, status="access_denied" if exc.status_code in (401, 403) else "unavailable",
+                    error=str(exc)[:500])
+    members = data.get("members", []) if isinstance(data, dict) else None
+    if not isinstance(members, list) or any(not isinstance(member, str) for member in members):
+        return dict(base, status="unavailable", error="Unexpected exclusion list format.")
+    return dict(base, status="complete", path=data.get("path") or EXCLUSION_LIST_PATH,
+                members=sorted(set(members)))
+
+
+def exclusion_known(exclusion):
+    return isinstance(exclusion, dict) and exclusion.get("status") in ("complete", "not_found")
+
+
+def exclusion_resource(exclusion):
+    """The exclusion list as a configuration resource for reference scanning."""
+    if not isinstance(exclusion, dict) or exclusion.get("status") != "complete":
+        return []
+    return [{"resource_type": "PolicyExcludeList", "path": exclusion.get("path") or EXCLUSION_LIST_PATH,
+             "display_name": EXCLUSION_LIST_LABEL, "members": list(exclusion.get("members", []))}]
+
+
+def exclusion_groups(exclusion, groups):
+    """Saved membership of each exclusion-list member (direct VM associations only)."""
+    by_path = {}
+    for group in groups:
+        by_path[group["path"]] = group
+        if group.get("configuration", {}).get("remote_path"):
+            by_path[group["configuration"]["remote_path"]] = group
+    rows = []
+    for path in exclusion.get("members", []):
+        group = by_path.get(path)
+        if group is None:
+            rows.append({"path": path, "name": path.rstrip("/").rsplit("/", 1)[-1], "kind": "other",
+                         "membership": "not_assessed", "vms": None})
+            continue
+        endpoint = group.get("resolved_membership", {}).get("endpoints", {}).get("virtual-machines", {})
+        items = endpoint.get("items") if isinstance(endpoint.get("items"), list) else []
+        # Positive VM associations stand; zero is only known when the inverse is complete.
+        vms = len(items) if items or endpoint.get("status") == "complete" else None
+        rows.append({"path": group["path"], "name": group.get("name") or group["path"], "kind": "group",
+                     "membership": group.get("membership", "not_assessed"), "vms": vms,
+                     "vm_status": endpoint.get("status", "not_collected"),
+                     "vm_identities": sorted({str(item.get("identity")) for item in items if isinstance(item, dict)})})
+    return rows
+
+
 def audit_dfw(client, domains, workers=4, testing=False):
     policies, rules, errors, configuration = [], [], [], []
     jobs = []
@@ -1929,6 +1993,7 @@ def audit(client, workers=4, testing=False, progress=None):
     def read_dfw():
         started = time.perf_counter()
         result, configuration = audit_dfw(client, domains, workers, testing=testing)
+        result["exclusion_list"] = read_exclusion_list(client)
         return result, configuration, round(time.perf_counter() - started, 2)
 
     membership_started = time.perf_counter()
@@ -2103,6 +2168,10 @@ def audit(client, workers=4, testing=False, progress=None):
     LOG.info('Probe sample coverage before VM association projection: %s', membership_diagnostics['saved_member_lists'])
     phases["parallel_retrieval"] = round(time.perf_counter() - combined_started, 2)
     phase = time.perf_counter()
+    exclusion = dfw.get("exclusion_list")
+    exclusion_unknown = not exclusion_known(exclusion)
+    excluded_members = set(exclusion.get("members", [])) if isinstance(exclusion, dict) else set()
+    dfw_configuration = dfw_configuration + exclusion_resource(exclusion)
     refs = collect_references(resources + all_groups + services + dfw_configuration, groups + custom)
     rule_references = {}
     # Include searched gateway/other firewall rules as well as directly read DFW rules.
@@ -2114,6 +2183,9 @@ def audit(client, workers=4, testing=False, progress=None):
                                          **firewall_rule_identity(resource))
     for rule in dfw["rules"]:
         rule_references[rule["path"]] = {key: rule[key] for key in ("path", "name", "rule_id", "policy_rule_id")}
+    # Named reference for display; it is not a rule and carries no rule identity.
+    for resource in exclusion_resource(exclusion):
+        rule_references[resource["path"]] = {"path": resource["path"], "name": EXCLUSION_LIST_LABEL}
     rows = []
     # A positive reference stands; absence of one proves nothing when search coverage failed.
     search_incomplete = bool(search_coverage.get("failed") or search_coverage.get("errors"))
@@ -2122,7 +2194,7 @@ def audit(client, workers=4, testing=False, progress=None):
         is_group = obj["path"] in group_paths
         row = {"kind": "group" if is_group else "custom_service",
                "name": obj.get("display_name", obj.get("id", "")), "path": obj["path"],
-               "usage": "referenced" if refs[obj["path"]] else "unknown" if testing or search_incomplete else "unused_candidate",
+               "usage": "referenced" if refs[obj["path"]] else "unknown" if testing or search_incomplete or (is_group and exclusion_unknown) else "unused_candidate",
                "referenced_by": sorted(refs[obj["path"]]),
                "reference_details": [rule_references[path] for path in sorted(refs[obj["path"]]) if path in rule_references],
                "membership": "not_applicable", "notes": []}
@@ -2151,7 +2223,11 @@ def audit(client, workers=4, testing=False, progress=None):
                         or obj["path"].rstrip("/").rsplit("/", 1)[-1] == "DefaultMaliciousIpGroup"
                         or (obj.get("display_name") or "").strip().casefold() == "defaultmaliciousipgroup"):
                     reasons.append("Default malicious IP group")
+            if is_group and ({obj["path"], obj.get("remote_path")} & excluded_members):
+                reasons.append(EXCLUSION_REASON)
             row = audited.get(obj["path"])
+            if is_group and EXCLUSION_REASON in reasons and row is not None and EXCLUSION_NOTE not in row["notes"]:
+                row["notes"].append(EXCLUSION_NOTE)
             if row is None:
                 row = {"kind": "group" if is_group else "custom_service",
                        "name": obj.get("display_name") or obj.get("id") or obj["path"].rsplit("/", 1)[-1],
@@ -2182,6 +2258,11 @@ def audit(client, workers=4, testing=False, progress=None):
         for row in rows:
             if row["usage"] == "unknown":
                 row["notes"].append("Usage unknown: reference search coverage could not be verified in this collection.")
+    if exclusion_unknown and not testing:
+        limitations += " The DFW exclusion list could not be read; groups without another reference have unknown usage."
+        for row in rows:
+            if row["kind"] == "group" and row["usage"] == "unknown":
+                row["notes"].append("Usage unknown: the DFW exclusion list could not be read in this collection.")
     if search_coverage["mode"] == "explicit_types":
         limitations += (" Compatibility search is limited to these configuration types: "
                         + ", ".join(search_coverage["resource_types"])
@@ -2219,6 +2300,8 @@ def audit(client, workers=4, testing=False, progress=None):
     phases['network_membership'] = round(time.perf_counter()-network_started,2)
     membership_diagnostics['saved_member_lists']['virtual-machines'] = dict(Counter(
         group['resolved_membership']['endpoints']['virtual-machines']['status'] for group in inventory['groups']))
+    if isinstance(exclusion, dict):
+        exclusion["groups"] = exclusion_groups(exclusion, inventory["groups"])
     LOG.info('Saved VM association coverage: %s inverse_status=%s positive_group_probes_avoided=%d',
              association_stats, membership_evidence['inverse_status'], membership_diagnostics['positive_association_reuses'])
     return {"inventory_warnings": getattr(client, "inventory_warnings", []) if isinstance(getattr(client, "inventory_warnings", []), list) else [],
@@ -2357,6 +2440,26 @@ ALLOW_PROMPTS = (
 )
 
 
+def exclusion_figures(exclusion):
+    """Exclusion-list summary; unknown VM counts stay unknown, never zero."""
+    if not isinstance(exclusion, dict):
+        return {"status": "not_collected"}
+    groups = [row for row in exclusion.get("groups", []) if isinstance(row, dict)]
+    result = {"status": exclusion.get("status", "unavailable"), "members": len(exclusion.get("members", [])),
+              "groups": [{key: row.get(key) for key in ("path", "name", "kind", "membership", "vms")} for row in groups[:50]]}
+    counts = [row.get("vms") for row in groups]
+    populated = [bool(row.get("vms")) or row.get("membership") == "nonempty" for row in groups]
+    result["with_members"] = sum(populated)
+    result["empty"] = sum(not full and row.get("membership") == "empty" for full, row in zip(populated, groups))
+    result["unknown"] = len(groups) - result["with_members"] - result["empty"]
+    # VMs can belong to several excluded groups: count each saved VM identity once.
+    identities = {identity for row in groups for identity in row.get("vm_identities", [])}
+    known = bool(groups) and all(isinstance(value, int) for value in counts)
+    result["vms"] = len(identities) if known else (0 if not groups and exclusion_known(exclusion) else None)
+    result["vms_at_least"] = len(identities)
+    return result
+
+
 def dfw_figures(dfw, testing=False):
     """Firewall summary figures from saved rules and policies (small and JSON-safe).
 
@@ -2381,6 +2484,7 @@ def dfw_figures(dfw, testing=False):
         "incomplete": incomplete, "testing": bool(testing),
         "prompts": [{"key": key, "label": label, "count": sum(bool(test(r)) for r in allows)} for key, label, test in ALLOW_PROMPTS],
         "actions": [{"action": action, "count": count} for action, count in sorted(Counter(str(r.get("action", "Unspecified")) for r in enabled).items())],
+        "exclusion": exclusion_figures(dfw.get("exclusion_list")),
         "categories": [{"category": category, "policies": sum(str(p.get("category", "Unspecified")) == category for p in policies),
                         "enabled": sum(str(r.get("category", "Unspecified")) == category and not r.get("disabled") for r in rules),
                         "disabled": sum(str(r.get("category", "Unspecified")) == category and bool(r.get("disabled")) for r in rules)}

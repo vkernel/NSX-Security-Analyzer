@@ -57,7 +57,8 @@ def synthetic_report(group_count=2, reuse_search_ports=False):
           'scope':['ANY'],'services':['ANY'],'action':'ALLOW','disabled':False,'hit_status':'unknown','notes':[]}
     resources=groups+([dict(port,resource_type='SegmentPort') for port in ports] if reuse_search_ports else [])
     with patch.object(collector,'verified_configuration_search',return_value=(resources,{'mode':'all_types'})), \
-         patch.object(collector,'audit_dfw',return_value=({'policies':[],'rules':[rule],'errors':[]},[])):
+         patch.object(collector,'audit_dfw',return_value=({'policies':[],'rules':[rule],'errors':[]},[])), \
+         patch.object(collector,'read_exclusion_list',side_effect=lambda client:{'status':'complete','members':[]}):
         report=collector.audit(client,workers=4)
     return report,calls
 
@@ -156,7 +157,8 @@ class NetworkCollectionTests(SimpleTestCase):
         client.get.side_effect=get
         resources=groups+[dict(port,resource_type='SegmentPort') for port in ports]
         with patch.object(collector,'verified_configuration_search',return_value=(resources,{'mode':'all_types'})), \
-             patch.object(collector,'audit_dfw',return_value=({'policies':[],'rules':[],'errors':[]},[])):
+             patch.object(collector,'audit_dfw',return_value=({'policies':[],'rules':[],'errors':[]},[])), \
+         patch.object(collector,'read_exclusion_list',side_effect=lambda client:{'status':'complete','members':[]}):
             report=collector.audit(client,workers=4)
         self.assertEqual(report['objects'][0]['membership'],'nonempty')
         self.assertEqual(report['inventory']['groups'][0]['membership'],'nonempty')
@@ -307,7 +309,8 @@ class NetworkSnapshotTests(TestCase):
         client.get.side_effect=get
         resources=groups+[dict(port,resource_type='SegmentPort') for port in ports]
         with patch.object(collector,'verified_configuration_search',return_value=(resources,{'mode':'all_types'})), \
-             patch.object(collector,'audit_dfw',return_value=(deepcopy(good['dfw']),[])):
+             patch.object(collector,'audit_dfw',return_value=(deepcopy(good['dfw']),[])), \
+         patch.object(collector,'read_exclusion_list',side_effect=lambda client:{'status':'complete','members':[]}):
             report=collector.audit(client,workers=4)
         env=Environment.objects.create(name='Recovered network',slug='recovered',manager='https://recovered.invalid')
         snapshot=Snapshot.objects.create(environment=env,generated_at=timezone.now(),report=report)

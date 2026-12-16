@@ -40,7 +40,10 @@ def read(snapshot_id, path, section='firewall', page=0, *, full=False):
                     AND saved_rule.compact->>'path' = paths.path
                 ORDER BY {order} LIMIT %s OFFSET %s""", [owner['pk'], True, *extra, path, snapshot_id, size+1, page*size])
         else:
-            cursor.execute(source + f""" SELECT jsonb_build_object('path', paths.path, 'name', {name}, 'via_group', %s)
+            # Settings such as the DFW exclusion list are referencing configuration, not
+            # saved inventory objects with their own evidence drawer.
+            cursor.execute(source + f""" SELECT jsonb_build_object('path', paths.path, 'name', {name}, 'via_group', %s,
+                    'navigable', NOT starts_with(paths.path, '/infra/settings/'))
                 FROM paths ORDER BY paths.path LIMIT %s OFFSET %s""", [owner['pk'], False, path, size+1, page*size])
         rows = [json.loads(value) if isinstance(value, str) else value for (value,) in cursor.fetchall()]
     items = rows[:size]

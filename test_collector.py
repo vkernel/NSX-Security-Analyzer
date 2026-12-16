@@ -963,6 +963,81 @@ examples.forEach((_,index) => {
         client.get.return_value = {"results": []}
         self.assertEqual(nsx.membership(client, {"path": "/groups/a", "group_type": "ANTREA"})[0], "not_supported")
 
+    def exclusion_audit(self, exclusion):
+        """Synthetic inventory: one group on the DFW exclusion list, one unreferenced."""
+        domain = "/infra/domains/default"
+        placeholder = {"path": domain + "/groups/excluded-vms", "display_name": "Excluded_VMS", "expression": []}
+        spare = {"path": domain + "/groups/spare", "display_name": "Spare", "expression": []}
+        inventory = [placeholder, spare]
+        def items(path, params=None):
+            return {"/infra/tags": [], "/infra/realized-state/virtual-machines": [], "/infra/domains": [{"path": domain}],
+                    domain + "/groups": inventory, "/infra/services": [],
+                    "/search/query": inventory, domain + "/security-policies": []}[path]
+        def get(path, params=None):
+            if path == nsx.EXCLUSION_LIST_PATH:
+                if isinstance(exclusion, Exception):
+                    raise exclusion
+                return exclusion
+            return {"results": []}
+        client = Mock()
+        client.items.side_effect = items
+        client.get.side_effect = get
+        report = nsx.audit(client)
+        rows = {row["path"]: row for row in report["inventory"]["groups"]}
+        return report, rows[placeholder["path"]], rows[spare["path"]]
+
+    def test_exclusion_list_member_is_referenced_and_kept_out_of_findings(self):
+        report, placeholder, spare = self.exclusion_audit(
+            {"path": nsx.EXCLUSION_LIST_PATH, "members": ["/infra/domains/default/groups/excluded-vms"]})
+        self.assertEqual(placeholder["usage"], "referenced")
+        self.assertEqual(placeholder["referenced_by"], [nsx.EXCLUSION_LIST_PATH])
+        self.assertEqual(placeholder["reference_details"], [{"path": nsx.EXCLUSION_LIST_PATH, "name": nsx.EXCLUSION_LIST_LABEL}])
+        self.assertIn(nsx.EXCLUSION_REASON, placeholder["audit_exclusions"])
+        self.assertIn(nsx.EXCLUSION_NOTE, placeholder["notes"])
+        self.assertEqual(placeholder["membership"], "empty")  # Still collected and shown.
+        self.assertEqual(spare["usage"], "unused_candidate")
+        self.assertEqual(spare["audit_exclusions"], [])
+        exclusion = report["dfw"]["exclusion_list"]
+        self.assertEqual(exclusion["status"], "complete")
+        self.assertEqual([(g["name"], g["membership"]) for g in exclusion["groups"]], [("Excluded_VMS", "empty")])
+        figures = nsx.dfw_figures(report["dfw"])["exclusion"]
+        self.assertEqual((figures["members"], figures["empty"], figures["with_members"]), (1, 1, 0))
+
+    def test_unreadable_exclusion_list_leaves_unreferenced_group_usage_unknown(self):
+        for error in (nsx.AuditError("denied", status_code=403), nsx.AuditError("timeout")):
+            with self.subTest(status=error.status_code):
+                report, placeholder, spare = self.exclusion_audit(error)
+                self.assertEqual(report["dfw"]["exclusion_list"]["status"],
+                                 "access_denied" if error.status_code == 403 else "unavailable")
+                for row in (placeholder, spare):
+                    self.assertEqual(row["usage"], "unknown")
+                    self.assertIn("Usage unknown: the DFW exclusion list could not be read in this collection.", row["notes"])
+                    self.assertNotIn(nsx.EXCLUSION_REASON, row["audit_exclusions"])
+                self.assertIn("exclusion list could not be read", report["limitations"])
+                self.assertIsNone(nsx.dfw_figures(report["dfw"])["exclusion"]["vms"])
+
+    def test_missing_or_empty_exclusion_list_is_a_complete_negative(self):
+        for exclusion, status in ((nsx.AuditError("not found", status_code=404), "not_found"),
+                                  ({"path": nsx.EXCLUSION_LIST_PATH, "members": []}, "complete")):
+            with self.subTest(status=status):
+                report, placeholder, spare = self.exclusion_audit(exclusion)
+                self.assertEqual(report["dfw"]["exclusion_list"]["status"], status)
+                self.assertEqual((placeholder["usage"], spare["usage"]), ("unused_candidate", "unused_candidate"))
+                self.assertEqual(nsx.dfw_figures(report["dfw"])["exclusion"]["vms"], 0)
+
+    def test_exclusion_figures_count_each_vm_once_and_keep_partial_counts_unknown(self):
+        exclusion = {"status": "complete", "members": ["/a", "/b", "/c"], "groups": [
+            {"path": "/a", "membership": "nonempty", "vms": 2, "vm_identities": ["vm-1", "vm-2"]},
+            {"path": "/b", "membership": "nonempty", "vms": 1, "vm_identities": ["vm-2"]},
+            {"path": "/c", "membership": "unknown", "vms": None, "vm_identities": []}]}
+        figures = nsx.exclusion_figures(exclusion)
+        self.assertEqual((figures["with_members"], figures["empty"], figures["unknown"]), (2, 0, 1))
+        self.assertIsNone(figures["vms"])
+        self.assertEqual(figures["vms_at_least"], 2)
+        exclusion["groups"].pop()
+        self.assertEqual(nsx.exclusion_figures(exclusion)["vms"], 2)
+        self.assertNotIn("vm_identities", nsx.exclusion_figures(exclusion)["groups"][0])
+
     def test_antrea_and_container_groups_are_audited(self):
         included = {"path": "/infra/domains/default/groups/g", "expression": []}
         antrea = {"path": "/infra/domains/default/groups/k", "group_type": ["ANTREA"],
@@ -988,7 +1063,8 @@ examples.forEach((_,index) => {
             self.assertEqual(row["membership"], "not_supported")
             self.assertEqual(row["audit_exclusions"], [])
         self.assertEqual(report["objects"][0]["referenced_by"], [antrea["path"]])
-        self.assertEqual(client.get.call_count, 12)  # Mandatory first pages are reused for details.
+        # Mandatory first pages are reused for details; one read of the DFW exclusion list.
+        self.assertEqual(client.get.call_count, 13)
         html = rendered_document(report)
         self.assertNotIn('Antrea / container groups excluded', html)
         self.assertIn('class="sort-key"', html)
@@ -1011,6 +1087,8 @@ examples.forEach((_,index) => {
             self.assertNotIn("cursor", params or {})
             if "/members/" in path:
                 return {"results": []}
+            if path == nsx.EXCLUSION_LIST_PATH:
+                return {"path": path, "members": []}
             return {"results": data[path], "cursor": "more", "result_count": 999}
         client = self.client_with_pages([])
         client.get.side_effect = get
@@ -1019,7 +1097,8 @@ examples.forEach((_,index) => {
         self.assertEqual(report["performance"]["workers"], 1)
         self.assertEqual(client.retries, 0)
         # Empty search results try all five compatible query variants, once each.
-        self.assertEqual(client.get.call_count, 17)  # Samples reuse probe pages and never follow cursors.
+        # Samples reuse probe pages and never follow cursors; one exclusion-list read.
+        self.assertEqual(client.get.call_count, 18)
         searches = [call for call in client.get.call_args_list if call.args[0] == "/search/query"]
         self.assertEqual(len(searches), 5)
         self.assertEqual(len({call.args[1]["query"] for call in searches}), 5)

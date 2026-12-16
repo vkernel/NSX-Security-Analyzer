@@ -123,6 +123,7 @@ class Inventory:
     other_resources: list = field(default_factory=list)
     unreadable_groups: set = field(default_factory=set)
     unsupported_statistics: set = field(default_factory=set)
+    exclusion_members: list = field(default_factory=list)  # DFW exclusion list (Settings › Exclusion List).
     addresses: dict = field(default_factory=dict)
 
     @property
@@ -424,6 +425,13 @@ def _groups(inventory, apps):
         _group(inventory, gid, gid, expression, 'Legacy object kept after a finished project')
     inventory.quarantine = _group(inventory, f'{code}-QUARANTINE', f'{code}-QUARANTINE',
                                   [condition('security', 'quarantine')], 'Workloads isolated by the security team')
+    # DFW exclusion list: an empty placeholder kept for troubleshooting, and (in the
+    # larger profile) backup appliances that bypass the distributed firewall.
+    inventory.exclusion_members.append(_group(inventory, f'{code}-DFW-EXCLUDED', 'Excluded_VMS',
+                                              [condition('dfw', 'excluded')], 'DFW exclusion list placeholder'))
+    if p.special_groups:
+        inventory.exclusion_members.append(_group(inventory, f'{code}-BACKUP-APPLIANCES', f'{code}-BACKUP-APPLIANCES',
+                                                  all_of(env, condition('role', 'backup')), 'Backup appliances excluded from DFW'))
     retired = apps[3][1] if len(apps) > 3 else apps[-1][1]
     inventory.retired = _group(inventory, f'{code}-{retired.upper()}-V1', f'{code}-{retired.upper()}-V1',
                                all_of(env, condition('app', retired + '-v1')), 'Previous release, no workloads')

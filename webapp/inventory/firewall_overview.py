@@ -41,6 +41,33 @@ def from_index(snapshot):
     return dfw_figures({'rules': rules, 'policies': policies, 'errors': errors}, snapshot.testing)
 
 
+MEMBERSHIP_LABELS = {'empty': 'Empty', 'nonempty': 'Has members', 'unknown': 'Unknown', 'not_assessed': 'Not assessed'}
+
+
+def exclusion_view(figures):
+    """Exclusion-list card and table from saved figures; unknown is never shown as zero."""
+    figures = figures if isinstance(figures, dict) else {'status': 'not_collected'}
+    status = figures.get('status', 'not_collected')
+    view = {'status': status, 'rows': [], 'members': figures.get('members', 0)}
+    if status == 'not_collected':
+        return dict(view, value='—', note='Not recorded in this snapshot')
+    if status not in ('complete', 'not_found'):
+        return dict(view, value='Unknown', note='Exclusion list could not be read')
+    for row in figures.get('groups', []):
+        vms = row.get('vms')
+        view['rows'].append({'name': row.get('name') or row.get('path'), 'path': row.get('path'),
+                             'kind': 'Group' if row.get('kind') == 'group' else 'Other member',
+                             'membership': MEMBERSHIP_LABELS.get(row.get('membership'), 'Not assessed'),
+                             'vms': '—' if vms is None else vms})
+    if not view['members']:
+        return dict(view, value=0, note='Exclusion list is empty')
+    vms, least = figures.get('vms'), figures.get('vms_at_least', 0)
+    value = vms if vms is not None else (f'At least {least}' if least else 'Unknown')
+    members = view['members']
+    note = f"{members} member{'s' if members != 1 else ''} · {figures.get('with_members', 0)} with members"
+    return dict(view, value=value, note=note)
+
+
 def percent(part, whole):
     return round(100 * part / whole, 1) if whole else 0
 
@@ -61,6 +88,8 @@ def firewall_overview(snapshot):
         {'label': 'Unknown activity', 'value': data['unknown_activity'], 'url': link + 'unknown-statistics',
          'note': 'Counters not available' if data['unknown_activity'] else 'All enabled rules assessed'},
     ]
+    exclusion = exclusion_view(data.get('exclusion'))
+    cards.append({'label': 'Excluded from DFW', 'value': exclusion['value'], 'url': '#dfw-exclusion', 'note': exclusion['note']})
     if data['incomplete']:
         segmentation = {'state': 'not_assessed', 'label': 'Not assessed'}
     elif not allows:
@@ -79,7 +108,7 @@ def firewall_overview(snapshot):
     change = snapshot_changes(snapshot)
     if change.get('ready'):
         change['kinds'] = [kind for kind in change['kinds'] if kind['label'] == 'Firewall rules']
-    return {'cards': cards, 'segmentation': segmentation, 'data': data, 'review': review, 'actions': actions,
+    return {'cards': cards, 'exclusion': exclusion, 'segmentation': segmentation, 'data': data, 'review': review, 'actions': actions,
             'coverage': {'recorded': coverage['recorded'], 'issues': issues,
                          'needs_review': bool(issues) or data['incomplete'] or not coverage['recorded']},
             'changes': change, 'rules_url': link + 'dfw-rules', 'counter_note': DFW_COUNTER_NOTE}

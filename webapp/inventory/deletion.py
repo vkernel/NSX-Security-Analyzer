@@ -127,6 +127,15 @@ def validate_live(client, finding):
         configuration = {'rule': configuration, 'policy': {k: parent.get(k) for k in ('scope','category','sequence_number','stateful')}}
     if not evidence.get('configuration') or configuration != clean(evidence['configuration']):
         raise ValidationError('Configuration differs from approved evidence. Collect again and repeat review.')
+    if kind == 'Group':
+        # The exclusion list is read fresh for every group, never from a shared scan:
+        # it may be absent from the search index, and reference cleanup never covers it.
+        exclusion = collector.read_exclusion_list(client)
+        if not collector.exclusion_known(exclusion):
+            raise ValidationError('The DFW exclusion list could not be read, so exclusion-list use cannot be verified. Automated deletion is blocked.')
+        if {finding.path, obj.get('remote_path')} & set(exclusion.get('members', [])):
+            raise ValidationError('Used by the DFW exclusion list (' + collector.EXCLUSION_LIST_LABEL + '). '
+                                  'Remove it there in NSX first; this application never changes the exclusion list.')
     started = time.monotonic()
     client.__dict__.setdefault('deletion_timings', {})['identity_approval_seconds'] = round(started - identity_started, 3)
     cache = getattr(client, 'preview_dependency_cache', None)

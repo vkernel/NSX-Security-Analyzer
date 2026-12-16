@@ -221,6 +221,25 @@ drawer share `workload_rules.effective_scope` (policy Applied To other than ANY
 takes precedence). Tests: `tests-js/evidence-summary.test.cjs` and
 `inventory.test_workload_rules`.
 
+### DFW exclusion list (development, not yet published)
+
+`collector.read_exclusion_list` reads `/infra/settings/firewall/security/exclude-list`
+inside `read_dfw` and saves `dfw.exclusion_list` (`status` complete, not_found,
+access_denied or unavailable; `members`; per-member `groups` with saved membership and
+direct VM identities). A complete list is fed to `collect_references` as a
+`PolicyExcludeList` resource, so members are referenced by the list path (labelled
+via `reference_details`). Unreadable lists make unreferenced groups `unknown`. Members
+get the `EXCLUSION_REASON` audit exclusion and note (membership is still collected);
+`observation.absent` clears their open findings with an explicit reason.
+`deletion.validate_live` reads the list fresh for every group and blocks members or an
+unreadable list, even with reference cleanup. `dfw_figures` adds `exclusion` (unique
+VMs; unknown stays `None`); `firewall_overview.exclusion_view` renders the card and
+table. Settings references are not openable objects (`navigable: false`). The demo
+NSX serves an empty `Excluded_VMS` placeholder and, in Production, backup appliances.
+Tests: `test_collector.py` (exclusion), `inventory.test_deletion`,
+`test_firewall_overview`, `test_observation`, `test_object_references` and
+`tests-js/object-references.test.cjs`.
+
 ### Review queue continuation (published in `development-e0e1635`)
 
 After a decision in `finding_detail`, `review_navigation.after_decision` uses the

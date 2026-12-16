@@ -49,8 +49,17 @@ class ObjectReferenceTests(TestCase):
 
     def test_non_firewall_references_remain_available_separately(self):
         result=read(self.snapshot.pk,self.path,'objects')
-        self.assertEqual(result['items'],[{'path':self.parent,'name':'Parent group','via_group':self.path}])
+        self.assertEqual(result['items'],[{'path':self.parent,'name':'Parent group','via_group':self.path,'navigable':True}])
         self.assertFalse(result['has_next'])
+
+    def test_exclusion_list_reference_is_named_and_not_opened_as_an_object(self):
+        from .collector import EXCLUSION_LIST_PATH, EXCLUSION_LIST_LABEL
+        group='/infra/domains/default/groups/excluded-vms'
+        self.record(3,'inventory','Excluded_VMS',group,{'kind':'group','referenced_by':[EXCLUSION_LIST_PATH],
+            'reference_details':[{'path':EXCLUSION_LIST_PATH,'name':EXCLUSION_LIST_LABEL}]})
+        self.assertEqual(read(self.snapshot.pk,group,'objects')['items'],
+                         [{'path':EXCLUSION_LIST_PATH,'name':EXCLUSION_LIST_LABEL,'via_group':group,'navigable':False}])
+        self.assertEqual(read(self.snapshot.pk,group)['items'],[])
 
     def test_service_references_use_service_field_and_reason(self):
         service='/infra/services/https'

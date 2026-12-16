@@ -501,6 +501,10 @@ body[data-theme] .collection-trend-table td small{display:block;font-size:12px;c
 .firewall-overview .indicator-value{display:flex;flex-direction:column;gap:2px;margin:0 0 10px}
 .firewall-overview .indicator-value strong{font-size:28px;line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums}
 .firewall-overview .indicator-value span{font-size:13px;color:var(--muted)}
+.firewall-overview .exclusion-table td{overflow-wrap:normal;word-break:normal}
+.firewall-overview .exclusion-table th[scope=row]{overflow-wrap:anywhere}
+.firewall-overview .exclusion-table thead th:first-child{width:46%}
+.firewall-overview .exclusion-table thead th:last-child{width:22%}
 .firewall-overview .indicator-bar,.firewall-overview .action-bar{display:block;height:8px;border-radius:999px;background:var(--app-surface-soft);overflow:hidden}
 .firewall-overview .indicator-bar{margin:0 0 12px}
 .firewall-overview .indicator-bar>span,.firewall-overview .action-bar>span{display:block;height:100%;border-radius:inherit;background:var(--app-accent)}

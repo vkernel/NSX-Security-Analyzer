@@ -238,6 +238,38 @@ class DeletionTests(TestCase):
             search.return_value=([self.obj, {'path':'/infra/rule','services':[self.obj['path']]}],{'mode':'all_types'})
             with self.assertRaisesMessage(ValidationError,'Referenced by'): d.validate_live(client,self.finding)
 
+    def test_live_check_blocks_groups_on_or_unverifiable_against_the_exclusion_list(self):
+        group={'resource_type':'Group','path':'/infra/domains/default/groups/excluded-vms','id':'excluded-vms','unique_id':'group-identity',
+               '_create_time':12,'_revision':1,'expression':[]}
+        evidence={'configuration':d.clean(group),'unique_id':'group-identity','created_at':12,'usage':'unused_candidate'}
+        finding=Finding.objects.create(environment=self.env,kind='unused',path=group['path'],name='Excluded_VMS',owner=self.user,
+            workflow_state='ready',qualification='eligible',required_approvals=1,evidence=evidence,first_seen=timezone.now(),
+            last_seen=timezone.now(),evaluated_at=timezone.now())
+        exclusion={'path':d.collector.EXCLUSION_LIST_PATH,'members':[]}
+        def get(path,params=None):
+            if path==d.collector.EXCLUSION_LIST_PATH:
+                if isinstance(exclusion,Exception): raise exclusion
+                return exclusion
+            return group
+        # Reference cleanup can remove rule references; it never covers the exclusion list.
+        client=Mock(inventory_warnings=[],allow_reference_cleanup=True);client.get.side_effect=get
+        with patch.object(d,'approvals_valid'), patch.object(d.collector,'objects',return_value=[]), \
+             patch.object(d.collector,'verified_configuration_search',return_value=([group],{'mode':'all_types'})) as search:
+            self.assertEqual(d.validate_live(client,finding),group)
+            exclusion['members']=[group['path']]
+            with self.assertRaisesMessage(ValidationError,'Used by the DFW exclusion list'): d.validate_live(client,finding)
+            for error in (d.collector.AuditError('denied',status_code=403),d.collector.AuditError('timeout')):
+                exclusion=error
+                with self.assertRaisesMessage(ValidationError,'exclusion list could not be read'): d.validate_live(client,finding)
+            exclusion=d.collector.AuditError('missing',status_code=404)
+            self.assertEqual(d.validate_live(client,finding),group)
+            search.assert_called()
+            # Services are never exclusion-list members and need no extra read.
+            client.get.reset_mock();client.get.side_effect=None;client.get.return_value=self.obj
+            search.return_value=([self.obj],{'mode':'all_types'})
+            self.assertEqual(d.validate_live(client,self.finding),self.obj)
+            self.assertNotIn(d.collector.EXCLUSION_LIST_PATH,[call.args[0] for call in client.get.call_args_list])
+
     def execute_with(self, response=200, after=None, error=None):
         @contextmanager
         def client(env): yield Mock()

@@ -21,7 +21,8 @@ def collected_ip_report():
           'destination_groups':['ANY'],'scope':['ANY'],'services':['ANY'],
           'action':'ALLOW','disabled':False,'hit_status':'unknown','notes':[]}
     with patch.object(collector,'verified_configuration_search',return_value=(groups,{'mode':'all_types'})), \
-         patch.object(collector,'audit_dfw',return_value=({'policies':[],'rules':[rule],'errors':[]},[])):
+         patch.object(collector,'audit_dfw',return_value=({'policies':[],'rules':[rule],'errors':[]},[])), \
+         patch.object(collector,'read_exclusion_list',side_effect=lambda client:{'status':'complete','members':[]}):
         report=collector.audit(client,workers=4)
     return report,calls
 

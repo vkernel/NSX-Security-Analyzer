@@ -112,7 +112,7 @@
       if (rules.has_next) parts.push(make('p', 'The first 500 referencing rules are shown. The export includes every page.', 'notice'));
       const other = make('section', null, 'content-card reference-others'), title = make('div', null, 'content-card-head'); title.append(make('h2', 'Other referencing objects'));
       const list = make('ul', null, 'overview-rows');
-      for (const entry of others.items) { const li = make('li'), link = make('button', entry.name || entry.path, 'evidence-object-link'); link.type = 'button'; link.onclick = () => openPath(entry.path, entry.name || entry.path); li.append(link); list.append(li); }
+      for (const entry of others.items) { const li = make('li'); if (entry.navigable === false) { li.append(make('span', entry.name || entry.path)); li.title = entry.path; list.append(li); continue; } const link = make('button', entry.name || entry.path, 'evidence-object-link'); link.type = 'button'; link.onclick = () => openPath(entry.path, entry.name || entry.path); li.append(link); list.append(li); }
       if (!others.items.length) list.append(make('li', 'No other saved object references this one.'));
       other.append(title, list); if (others.has_next) other.append(make('p', 'More objects are listed in the export and in the evidence drawer.', 'content-card-note'));
       parts.push(other, make('p', 'NOT marks an excluded Source or Destination: the rule matches everything except this object. A policy Applied To applies to every rule in the policy. Nested references are listed through the group that contains them.', 'rule-order-note'));

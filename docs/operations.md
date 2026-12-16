@@ -436,7 +436,13 @@ Deletion previews use an independent lane in the existing worker container. Conf
 for progress. Do not restart a worker during a confirmed deletion unless necessary;
 interrupted or uncertain outcomes require checking NSX before a new request.
 
-Collection uses read-only requests. Optional deletion uses the saved environment
+Collection uses read-only requests. It also reads the DFW exclusion list
+(`/infra/settings/firewall/security/exclude-list`) once per collection; groups on it are
+treated as referenced and kept out of cleanup reviews. If the service account cannot
+read it, unreferenced groups get unknown usage and group deletion is blocked until
+the list can be verified. The application never changes the exclusion list.
+
+Optional deletion uses the saved environment
 credentials with their existing NSX permissions; a read-only NSX account cannot
 perform it. Only application administrators can request and confirm deletion.
 Deleting a finding or a snapshot is not a request to delete the NSX object.

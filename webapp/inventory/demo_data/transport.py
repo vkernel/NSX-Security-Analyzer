@@ -101,6 +101,9 @@ class SyntheticManager:
             return 200, page(self.search_resources(), params)
         if path == DOMAIN + '/security-policies':
             return 200, page(inv.policies, params)
+        if path == '/infra/settings/firewall/security/exclude-list':
+            return 200, {'resource_type': 'PolicyExcludeList', 'id': 'exclude-list', 'path': path,
+                         'members': list(inv.exclusion_members), '_revision': 0}
         if path == '/infra/tags':
             return 200, page(inv.tags, params)
         if path == '/infra/realized-state/virtual-machines':

@@ -266,7 +266,7 @@
     const firewall=window.evidenceTable({title:'Firewall references',wide:true,current,load:page=>load('firewall',page),
       columns:window.firewallReferenceColumns(body,inspect)});
     const objects=window.evidenceTable({title:'Other referencing objects',current,load:page=>load('objects',page),
-      columns:[{label:'Object',cell:item=>window.evidenceObject(body,item,{path:item.path})}]});
+      columns:[{label:'Object',cell:item=>window.evidenceObject(body,item,item.navigable===false?null:{path:item.path})}]});
     body.querySelectorAll('[data-evidence-section="relationships"]').forEach(node=>node.remove());
     const note=make('p','Saved configuration references only. Collection coverage applies; references do not establish effective policy or observed traffic.');note.className='evidence-note';note.dataset.evidenceSection='relationships';
     // Saved renderers can restore References just before opening the dialog.

@@ -101,3 +101,48 @@ class PageTests(TestCase):
         empty = {'policies': [], 'rules': [rule('drop', action='DROP')], 'errors': []}
         self.snapshot.summary = {'firewall': dfw_figures(empty)}; self.snapshot.save()
         self.assertEqual(firewall_overview(self.snapshot)['segmentation']['label'], 'N/A')
+
+
+class ExclusionListTests(TestCase):
+    """The DFW exclusion list card and table; unknown is never shown as zero."""
+    def setUp(self):
+        cache.clear()
+        self.env = Environment.objects.create(name='Exclusion summary', slug='exclusion-summary', manager='https://ex.invalid')
+
+    def overview(self, exclusion):
+        dfw = dict(DFW, **({'exclusion_list': exclusion} if exclusion is not None else {}))
+        snapshot = Snapshot.objects.create(environment=self.env, generated_at=timezone.now(), report={'dfw': dfw},
+                                           summary={'firewall': dfw_figures(dfw)})
+        data = firewall_overview(snapshot)
+        from django.template.loader import render_to_string
+        from django.test import RequestFactory
+        request = RequestFactory().get('/')
+        from django.contrib.auth.models import AnonymousUser
+        request.user, request.session = AnonymousUser(), {}
+        html = render_to_string('inventory/firewall_overview_summary.html', {'firewall': data, 'snapshot': snapshot}, request=request)
+        return {card['label']: card for card in data['cards']}['Excluded from DFW'], html
+
+    def test_members_with_saved_vms_and_an_empty_placeholder(self):
+        card, html = self.overview({'status': 'complete', 'members': ['/g/excluded-vms', '/g/backup'], 'groups': [
+            {'path': '/g/excluded-vms', 'name': 'Excluded_VMS', 'kind': 'group', 'membership': 'empty', 'vms': 0, 'vm_identities': []},
+            {'path': '/g/backup', 'name': 'Backup <appliances>', 'kind': 'group', 'membership': 'nonempty', 'vms': 2,
+             'vm_identities': ['vm-1', 'vm-2']}]})
+        self.assertEqual((card['value'], card['note'], card['url']), (2, '2 members · 1 with members', '#dfw-exclusion'))
+        self.assertIn('id="dfw-exclusion"', html)
+        self.assertIn('Excluded_VMS', html)
+        self.assertIn('Backup &lt;appliances&gt;', html)
+        self.assertNotIn('vm-1', html)
+
+    def test_partial_counts_unreadable_list_and_older_snapshots(self):
+        card, html = self.overview({'status': 'complete', 'members': ['/g/a'], 'groups': [
+            {'path': '/g/a', 'name': 'A', 'kind': 'group', 'membership': 'unknown', 'vms': None, 'vm_identities': []}]})
+        self.assertEqual(card['value'], 'Unknown')
+        card, html = self.overview({'status': 'access_denied', 'members': []})
+        self.assertEqual((card['value'], card['note']), ('Unknown', 'Exclusion list could not be read'))
+        self.assertIn('could not be read in this collection', html)
+        card, html = self.overview({'status': 'complete', 'members': [], 'groups': []})
+        self.assertEqual((card['value'], card['note']), (0, 'Exclusion list is empty'))
+        self.assertIn('no workloads bypass', html)
+        card, html = self.overview(None)
+        self.assertEqual((card['value'], card['note']), ('—', 'Not recorded in this snapshot'))
+        self.assertIn('predates exclusion-list collection', html)

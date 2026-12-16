@@ -112,6 +112,17 @@ def advance(finding, policy, environment, stamp, reset=False, row=None):
 def absent(finding, rows):
     """Only affirmative opposite evidence clears a condition; missing != resolved."""
     row = rows.get(finding.path, {})
+    from .collector import EXCLUSION_REASON
+    if EXCLUSION_REASON in (row.get('audit_exclusions') or []) and finding.kind in ('empty_group', 'unused', 'membership'):
+        # Exclusion-list use is affirmative evidence: the group is an intended DFW
+        # exclusion placeholder, so an empty or unreferenced condition no longer applies.
+        finding.qualification = 'cleared'
+        finding.qualification_reason = ('On the DFW exclusion list (Settings › Exclusion List): '
+                                        'an intended placeholder, not a cleanup candidate.')
+        finding.observation_started = None
+        finding.observation_count = finding.observation_days = 0
+        finding.qualified_at = None
+        return
     if row.get('audit_exclusions'): row = {}
     clear = {
         'empty_group': row.get('membership') in ('non_empty', 'nonempty'),
