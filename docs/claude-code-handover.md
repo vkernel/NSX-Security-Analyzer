@@ -30,16 +30,16 @@ requested. The remaining review backlog is listed under "Suggested next actions"
 | --- | --- |
 | Repository | [vkernel/NSX-Security-Analyzer](https://github.com/vkernel/NSX-Security-Analyzer) |
 | Branch | `development` |
-| Application commit | `e0e1635cb07f102ec3b9d66921c27e7c2b1a6471` |
+| Application commit | `4a9dd58551a2a6a62f66fc791b31b01d19679dbe` |
 | Application version | `0.5.3`; inspect the build revision as well as the version |
 | Mutable image | `vkernel/nsx-security-analyzer:development` |
-| Pinned image | `vkernel/nsx-security-analyzer:development-e0e1635` |
-| Published image digest | `sha256:8a23738a7e30cc09314a2798bc8dd4e9a4ae5e40d1abb18179e6e16276bc5be7` |
+| Pinned image | `vkernel/nsx-security-analyzer:development-4a9dd58` |
+| Published image digest | `sha256:2cec17faf96e3375a62dcc6ba458fc31d67652d5375eec59c406d7c877a88fe8` |
 | Platforms | `linux/amd64` and `linux/arm64` |
 | Latest migration | `0070_collection_slots_and_retry` |
 
-These publication results were verified on 15 December 2026 (build date
-`2026-12-15T14:56:29Z`). Recheck mutable tags
+These publication results were verified on 16 December 2026 (build date
+`2026-12-16T13:58:41Z`). Recheck mutable tags
 and the remote branch before a later publication. The handover documentation is
 published separately from the application image. The running cluster's revision
 and migration state must be inspected before claiming that a rollout is complete.
@@ -221,7 +221,7 @@ drawer share `workload_rules.effective_scope` (policy Applied To other than ANY
 takes precedence). Tests: `tests-js/evidence-summary.test.cjs` and
 `inventory.test_workload_rules`.
 
-### Antrea and Kubernetes groups (development, not yet published)
+### Antrea and Kubernetes groups (published in `development-4a9dd58`)
 
 `collector.container_group` returns `antrea` (Group Type Antrea) or `kubernetes` (own
 expression uses Pod, Namespace, Service, Cluster or Kubernetes*/Antrea* member types).
@@ -237,7 +237,7 @@ Production NSX has `PRD-K8S-PORTAL` (2 pods) and `PRD-K8S-BATCH` (none). Tests:
 `test_container_membership`, `test_demo_data`, `tests-js/evidence-summary` and
 `evidence-tables`.
 
-### DFW exclusion list (development, not yet published)
+### DFW exclusion list (published in `development-4a9dd58`)
 
 `collector.read_exclusion_list` reads `/infra/settings/firewall/security/exclude-list`
 inside `read_dfw` and saves `dfw.exclusion_list` (`status` complete, not_found,
@@ -271,11 +271,13 @@ refreshes `#review-results` when the record panel closes, and closes the panel
 
 ## Verification baseline
 
-The published application baseline (`e0e1635`) passed 1,099 Django tests and
-144 JavaScript tests on PostgreSQL 17 on 15 December 2026. Both platform images
-ran fresh migrations to `0070`, the system check and static assets as the non-root
-user against separate empty databases, and both registry platforms were pulled by
-digest. The previous baseline (`937fe7f`) passed 1,095 Django tests and
+The published application baseline (`4a9dd58`) passed 1,113 Django tests,
+147 JavaScript tests and 117 offline collector tests on PostgreSQL 17 on
+16 December 2026. Both platform images, run by digest as the non-root user against
+separate empty databases, reported the build revision and date, ran fresh
+migrations to `0070`, passed the system check and contained the new static assets.
+The previous published baseline (`e0e1635`) passed 1,099 Django tests and
+144 JavaScript tests on 15 December 2026. Before that (`937fe7f`) passed 1,095 Django tests and
 142 JavaScript tests on 17 November 2026; the offline collector tests (113, 9
 skipped) last ran on `457a760` and the collector is unchanged since. Both registry platforms ran by digest against separate empty databases:
 non-root user, build revision and date, fresh migrations to `0070`, system check
