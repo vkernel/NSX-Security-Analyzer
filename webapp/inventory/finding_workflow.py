@@ -20,14 +20,16 @@ FIELDS = ['workflow_state', 'approvals', 'change_ticket', 'required_approvals']
 def apply_approval_policy(settings, actor):
     """Restart open reviews under the new policy without manufacturing approval."""
     from .models import Environment, Finding
-    from .approval_modes import required
+    from .approval_modes import required, active_rules
     count = 0
     # Match the environment -> finding lock order used by review decisions.
     for env in Environment.objects.order_by('pk').select_for_update():
-        findings = Finding.objects.select_for_update().defer('evidence').filter(environment=env).exclude(
+        findings = Finding.objects.select_for_update().filter(environment=env).exclude(
             workflow_state__in=['rejected', 'decommissioned'])
+        if not active_rules(settings):
+            findings = findings.defer('evidence')
         for finding in findings.iterator(chunk_size=100):
-            effective = required(finding.kind, settings)
+            effective = required(finding.kind, settings, finding.evidence if active_rules(settings) else None, finding.environment_id)
             if finding.required_approvals == effective: continue
             before = finding.workflow_state
             prior = {'previous_required_approvals': finding.required_approvals,
@@ -226,7 +228,7 @@ def decide(finding, actor, action, reason, owner=None, ticket='', manual_verifie
         from .usability import policy
         resume = finding.owner_id is None and before in ('second_review', 'ready', 'rejected')
         if not resume:
-            finding.required_approvals = required(finding.kind, policy())
+            finding.required_approvals = required(finding.kind, policy(), finding.evidence, finding.environment_id)
         finding.owner = owner
         if not resume:
             finding.workflow_state, finding.approvals = 'owner_review', {}
@@ -239,7 +241,7 @@ def decide(finding, actor, action, reason, owner=None, ticket='', manual_verifie
         elif before != 'rejected':
             raise ValidationError('Only rejected or completed reviews can be reopened manually.')
         from .usability import policy
-        finding.required_approvals = required(finding.kind, policy())
+        finding.required_approvals = required(finding.kind, policy(), finding.evidence, finding.environment_id)
         finding.workflow_state = 'owner_review' if finding.owner_id else 'unassigned'
         finding.approvals = {}
     elif action in ('approve', 'reject'):
@@ -269,6 +271,11 @@ def decide(finding, actor, action, reason, owner=None, ticket='', manual_verifie
                 raise ValidationError('Confirm your independent dependency check, describe what you checked, and provide a ticket or evidence reference.')
             if manual and before == 'second_review' and not finding.approvals['owner'].get('manual_verified'):
                 raise ValidationError('The owner must first complete the manual verification route.')
+            if before == 'owner_review':
+                # A first decision always records the current requirement; it is never lowered here.
+                from .approval_modes import finding_floor
+                from .usability import policy
+                finding.required_approvals = max(finding.required_approvals, finding_floor(finding, policy()))
             fingerprint = review_fingerprint(finding.kind, finding.evidence)
             if before == 'second_review' and finding.approvals['owner']['fingerprint'] != fingerprint:
                 raise ValidationError('Relevant evidence changed. A new owner review is required.')

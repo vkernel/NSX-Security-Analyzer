@@ -304,3 +304,64 @@ class ReviewApprovalsForm(forms.ModelForm):
                 data[name] = (self.instance.execution_mode or 'requester') if name == 'execution_mode' else '' if name.endswith('_execution') else 0
         data['execution_mode'] = data.get('execution_mode') or self.instance.execution_mode or 'requester'
         return data
+
+
+class ApprovalRuleForm(forms.ModelForm):
+    """Conditions are validated against the selected object type so a hidden choice never broadens a rule."""
+    from .approval_modes import MEMBERSHIP_TYPES, ACTIONS, CATEGORY_NAMES
+    finding_kinds = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple, label='Finding types',
+        help_text='Leave empty to match every finding type of the selected objects.')
+    membership_types = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple, choices=MEMBERSHIP_TYPES,
+        label='Membership type', help_text='Read from the saved group definition.')
+    vdi_policy_ids = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple, label='Selected VDI policies',
+        help_text='Expected transient emptiness policies. Used with “Matches a selected VDI policy”.')
+    actions = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple, choices=ACTIONS, label='Rule action')
+    categories = forms.MultipleChoiceField(required=False, widget=forms.CheckboxSelectMultiple, choices=CATEGORY_NAMES, label='Policy category')
+    GROUP_FIELDS = ('membership_types', 'usage', 'vdi_match', 'vdi_policy_ids')
+    RULE_FIELDS = ('actions',)
+    FIREWALL_FIELDS = ('categories', 'applied_to')
+
+    class Meta:
+        from .models import ApprovalRule
+        model = ApprovalRule
+        fields = ['name', 'enabled', 'applies_to', 'finding_kinds', 'membership_types', 'usage', 'vdi_match', 'vdi_policy_ids',
+                  'actions', 'categories', 'applied_to', 'required_approvals', 'execution_mode']
+        labels = {'applies_to': 'Applies to', 'usage': 'Used by firewall rules', 'vdi_match': 'VDI policy',
+                  'applied_to': 'Applied To', 'required_approvals': 'Approval', 'execution_mode': 'Who can confirm execution'}
+        help_texts = {'execution_mode': 'Inherit uses the category or default setting. When several rules set this, all of them must allow the user.',
+                      'usage': '“Used” also covers groups whose usage could not be verified.',
+                      'applied_to': 'A rule with Applied To ANY inherits its policy’s Applied To.'}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .approval_modes import CATEGORIES, RULE_SCOPES
+        from .findings import LABELS
+        from .models import TransientEmptinessPolicy
+        self.fields['finding_kinds'].choices = [(kind, LABELS.get(kind, kind))
+                                                for scope in RULE_SCOPES for kind in CATEGORIES[scope][1]]
+        self.fields['vdi_policy_ids'].choices = [(str(p.pk), p.name + ('' if p.enabled else ' (disabled)'))
+                                                 for p in TransientEmptinessPolicy.objects.order_by('name')]
+        if self.instance.pk:
+            self.initial['vdi_policy_ids'] = [str(i) for i in self.instance.vdi_policy_ids]
+        self.fields['applies_to'].choices = [c for c in self.fields['applies_to'].choices if c[0]]
+
+    def clean(self):
+        from .approval_modes import CATEGORIES
+        data = super().clean()
+        scope = data.get('applies_to')
+        if not scope:
+            return data
+        for name in data.get('finding_kinds') or []:
+            if name not in CATEGORIES[scope][1]:
+                self.add_error('finding_kinds', f'Choose finding types for {dict(self.fields["applies_to"].choices)[scope].lower()} only.')
+                break
+        allowed = {'groups': self.GROUP_FIELDS, 'rules': self.RULE_FIELDS + self.FIREWALL_FIELDS, 'policies': self.FIREWALL_FIELDS}[scope]
+        for name in self.GROUP_FIELDS + self.RULE_FIELDS + self.FIREWALL_FIELDS:
+            if name not in allowed and data.get(name):
+                self.add_error(name, 'This condition does not apply to the selected object type. Clear it or change “Applies to”.')
+        if data.get('vdi_match') == 'selected' and not data.get('vdi_policy_ids'):
+            self.add_error('vdi_policy_ids', 'Select at least one VDI policy.')
+        if data.get('vdi_match') != 'selected' and data.get('vdi_policy_ids'):
+            self.add_error('vdi_policy_ids', 'Selected VDI policies are used only with “Matches a selected VDI policy”.')
+        data['vdi_policy_ids'] = [int(i) for i in data.get('vdi_policy_ids') or []]
+        return data

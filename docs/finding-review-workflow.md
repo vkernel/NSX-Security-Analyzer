@@ -323,6 +323,36 @@ without saving. Saving resets approvals only where an open review's effective
 requirement changes; ownership and history remain and the reset is audited. Rejected
 and completed reviews are unchanged.
 
+### Approval rules
+
+Approval rules set the approval mode by object details instead of only by category.
+Open **Administration → Review approvals → Add rule**, choose what the rule applies to
+and its conditions, then the approval mode and, optionally, who can confirm execution.
+All selected conditions must match; an empty condition matches any value.
+
+| Applies to | Conditions |
+| --- | --- |
+| Groups | Finding type; membership type (static, dynamic, mixed or nested, Antrea/Kubernetes, unrecognised); used by firewall rules (not used, or used/usage unknown); VDI policy (matches any, a selected one, or none of the expected transient emptiness policies) |
+| Firewall rules | Finding type; rule action (Allow, Drop, Reject, Jump to application); policy category; Applied To (ANY or specific; a rule with ANY inherits its policy's Applied To) |
+| Firewall policies | Finding type; category; Applied To |
+
+- Rules take precedence over the category overrides and the default. When several
+  enabled rules match, the strictest applies; findings that match no rule keep the
+  category override or default.
+- Rules read saved evidence only and never contact NSX. A missing or unrecognised value
+  does not match a condition, so an unknown object never qualifies for a lenient rule.
+- Each finding shows the rule that set its mode. **Preview changes** in the editor
+  lists how many open findings match, which change mode, and which reviews restart.
+  Saving or deleting a rule restarts the open reviews whose approval count changes,
+  like the category settings; prior approvals stay in history.
+- A rule that becomes stricter also applies to reviews in progress: the first approval
+  records the stricter mode, the next collection restarts a second-approval or ready
+  review, and NSX deletion is blocked while a single approval does not meet a
+  four-eyes rule. Default and category changes keep their existing timing.
+- When several matching rules set **Who can confirm execution**, a user must satisfy
+  all of them and the category setting. Firewall reference cleanup needs the strictest
+  mode of the group and every rule it edits.
+
 ### Two-person review
 
 1. **Assign.** Assign an owner; the finding enters **Owner review**.

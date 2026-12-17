@@ -26,8 +26,12 @@ def eligible_ids(item):
         approvers = {str(finding.approvals[stage]['actor_id']) for stage in stages}
     requester = {str(item.batch.requested_by_id)} if item.batch.requested_by_id else set()
     settings = policy()
-    modes = [mode(finding.kind, settings)]
-    if item.cleanup_plan: modes.append(mode('disabled', settings))
+    from .approval_modes import execution_modes, cleanup_execution_modes
+    # Category/default mode always applies; matching approval rules add their own modes (intersected).
+    modes = [mode(finding.kind, settings)] + execution_modes(finding.kind, settings, finding.evidence, finding.environment_id)
+    if item.cleanup_plan:
+        modes.append(mode('disabled', settings))
+        modes += cleanup_execution_modes(item.cleanup_plan, settings, finding.environment_id)
     # Intersection handles requester-only versus approver-only without weakening either.
     allowed = requester | approvers
     for value in modes:

@@ -1,5 +1,5 @@
 """Persistent review state, separate from immutable collection snapshots."""
-from .approval_modes import required
+from .approval_modes import required, rule_floor
 import hashlib
 import json
 from time import perf_counter
@@ -121,7 +121,7 @@ def synchronize(environment_id, collected_snapshot=None, job_id=None):
         digest = hashlib.sha256(json.dumps(evidence, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         finding = existing.get(key)
         if finding is None:
-            finding = Finding(environment=environment, required_approvals=required(kind, approval_settings), kind=kind, path=path, name=name[:255],
+            finding = Finding(environment=environment, required_approvals=required(kind, approval_settings, evidence, environment.pk), kind=kind, path=path, name=name[:255],
                 evidence=evidence, fingerprint=digest, first_seen=snapshot.generated_at,
                 last_seen=snapshot.generated_at, evaluated_at=snapshot.generated_at, snapshot=snapshot)
             observation.advance(finding, policy, environment, snapshot.generated_at, reset=True, row=source_rows.get(path, {}))
@@ -156,6 +156,16 @@ def synchronize(environment_id, collected_snapshot=None, job_id=None):
         finding.present = True
         finding.name = name[:255]
         finding.evidence, finding.fingerprint = evidence, digest
+        floor = rule_floor(kind, approval_settings, evidence, environment.pk)
+        if finding.workflow_state == 'unassigned' and not finding.approvals:
+            # Assignment captures the requirement; until then follow rules and settings.
+            finding.required_approvals = required(kind, approval_settings, evidence, environment.pk)
+        elif finding.workflow_state == 'owner_review' and not finding.approvals and floor:
+            finding.required_approvals = floor
+        elif finding.workflow_state in ('second_review', 'ready') and floor > finding.required_approvals:
+            # Approvals never carry over to a stricter rule requirement (for example a changed VDI policy).
+            invalidate(finding, 'Approval rules now require four-eyes for this finding; repeat the review.')
+            finding.required_approvals = floor
         finding.last_seen = finding.evaluated_at = snapshot.generated_at
         finding.snapshot = snapshot
         finding.revision += 1

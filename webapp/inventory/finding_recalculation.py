@@ -213,7 +213,7 @@ def run(pk, token):
             else:
                 state.evidence = restored[key]
                 state.fingerprint = hashlib.sha256(json.dumps(state.evidence, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-                state.required_approvals = required(state.kind, approval_settings)
+                state.required_approvals = required(state.kind, approval_settings, state.evidence, env.pk)
                 creates.append(state)
         paused = 0
         for target in existing.values():

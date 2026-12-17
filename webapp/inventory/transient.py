@@ -113,6 +113,13 @@ def settings_view(request):
                         finding.revision += 1
                         finding.save(update_fields=['qualification','qualification_reason','observation_started','qualified_at','observation_count','observation_days','policy_fingerprint','revision'] + FIELDS)
                 queue([env.pk], ['empty_group'])
+            from .usability import policy as workspace_policy
+            from .approval_modes import active_rules
+            settings = workspace_policy()
+            if any(rule.vdi_match for rule in active_rules(settings)):
+                # VDI matching feeds approval rules; restart reviews whose requirement changed.
+                from .finding_workflow import apply_approval_policy
+                apply_approval_policy(settings, request.user)
         return redirect('transient-emptiness')
     candidate = form.save(commit=False) if valid else None
     # Latest full snapshot per environment only; preview is read-only and output bounded.

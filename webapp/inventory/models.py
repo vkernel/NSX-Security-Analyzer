@@ -229,6 +229,35 @@ class FindingPolicy(models.Model):
     maximum_gap_hours = models.PositiveIntegerField(default=0, validators=[MaxValueValidator(8760)])
 
 
+EXECUTION_CHOICES = [('requester', 'Requester only'), ('approvers', 'Either approver'), ('participants', 'Requester or either approver')]
+
+
+class ApprovalRule(models.Model):
+    """Attribute-based approval requirement; the strictest matching enabled rule wins."""
+    name = models.CharField(max_length=100)
+    enabled = models.BooleanField(default=True)
+    applies_to = models.CharField(max_length=16, choices=[('groups', 'Groups'), ('rules', 'Firewall rules'), ('policies', 'Firewall policies')])
+    finding_kinds = models.JSONField(default=list, blank=True)
+    membership_types = models.JSONField(default=list, blank=True)
+    usage = models.CharField(max_length=16, blank=True, default='', choices=[('', 'Any'), ('unused', 'Not used by any rule'), ('used', 'Used by rules, or usage unknown')])
+    vdi_match = models.CharField(max_length=16, blank=True, default='', choices=[('', 'Any'), ('any', 'Matches any VDI policy'), ('selected', 'Matches a selected VDI policy'), ('none', 'Matches no VDI policy')])
+    vdi_policy_ids = models.JSONField(default=list, blank=True)
+    actions = models.JSONField(default=list, blank=True)
+    categories = models.JSONField(default=list, blank=True)
+    applied_to = models.CharField(max_length=16, blank=True, default='', choices=[('', 'Any'), ('any', 'Applied To is ANY (whole DFW)'), ('specific', 'Applied To lists specific objects')])
+    required_approvals = models.PositiveSmallIntegerField(default=2, choices=[(1, 'Single approval'), (2, 'Four-eyes')])
+    execution_mode = models.CharField(max_length=16, blank=True, default='', choices=[('', 'Inherit')] + EXECUTION_CHOICES)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    class Meta:
+        ordering = ['applies_to', 'name', 'pk']
+
+    def __str__(self):
+        return self.name
+
+
 class TransientEmptinessPolicy(models.Model):
     mode = models.CharField(max_length=16, default='suppress', choices=[('suppress', 'Always suppress'), ('monitor', 'Monitor prolonged emptiness')])
     empty_days = models.PositiveIntegerField(default=14, validators=[MinValueValidator(1), MaxValueValidator(3650)])

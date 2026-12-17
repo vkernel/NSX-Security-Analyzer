@@ -510,6 +510,16 @@ Docker Compose logging settings are not a Kubernetes volume-retention policy.
 Storage lifecycle settings, archival/rebuild behavior, compaction commands and budget
 alerts are described in [resource sizing](resource-sizing.md#detailed-browsing-retention-cache-expiry-and-capacity-alerts).
 
+## Approval rules
+
+Migration `0072_approval_rules` adds attribute-based approval rules. None exist after
+upgrade, so effective approval modes do not change until an administrator adds one
+under **Administration → Review approvals**. Use **Preview changes** in the rule editor
+before saving: saving or deleting a rule restarts open reviews whose approval count
+changes. Rules use saved evidence only and add no NSX requests. When the NSX Manager
+or a VDI policy changes so that a stricter rule now matches, the next collection
+restarts the affected reviews and NSX deletion stays blocked until then.
+
 ## No new hits (rule counters that stopped increasing)
 
 NSX rule counters are cumulative until NSX resets them, so a positive count does

@@ -230,10 +230,16 @@ def finding_detail(request, pk, finding_id):
     if finding.workflow_state == 'unassigned':
         from .usability import policy
         from .approval_modes import required
-        required_approvals = required(finding.kind, policy())
-    from .approval_modes import source
+        required_approvals = required(finding.kind, policy(), finding.evidence, finding.environment_id)
+    from .approval_modes import decide
     from .usability import policy as current_approval_policy
-    approval_source = source(finding.kind, current_approval_policy()) if finding.workflow_state not in ('rejected', 'decommissioned') else 'Recorded review requirement'
+    decision = decide(finding.kind, current_approval_policy(), finding.evidence, finding.environment_id)
+    terminal = finding.workflow_state in ('rejected', 'decommissioned')
+    approval_source = decision['source'] if not terminal else 'Recorded review requirement'
+    approval_rules = decision['deciding'] if not terminal else []
+    # Deletion re-checks this; show it before anyone spends time on a review that cannot complete.
+    approval_outdated = (not terminal and bool(decision['rules']) and decision['approvals'] > finding.required_approvals
+                         and finding.workflow_state != 'unassigned')
     approval_label = dict(Finding._meta.get_field('required_approvals').choices)[required_approvals]
     if required_approvals == 1:
         steps = [(key, label) for key, label in steps if key != 'second_review']
@@ -255,7 +261,7 @@ def finding_detail(request, pk, finding_id):
         'review_return': review_return, 'review_navigation': navigation(request, environment, finding, review_return),
         'can_unassign': bool(request.user.is_staff and finding.owner_id and finding.workflow_state != 'decommissioned'
                              and (finding.owner_id == request.user.pk or request.user.is_superuser)),
-        'required_approvals': required_approvals, 'approval_label': approval_label, 'approval_source': approval_source,
+        'required_approvals': required_approvals, 'approval_label': approval_label, 'approval_source': approval_source, 'approval_rules': approval_rules, 'approval_outdated': approval_outdated,
         'label': 'Prolonged empty VDI group' if finding.qualification_reason.startswith('Prolonged empty VDI group') else LABELS.get(finding.kind, finding.kind), 'form': form, 'page': page, 'approval_decisions': decisions, 'readiness': readiness, 'can_decide': can_decide, 'progress': progress, 'facts': facts, 'owner_name': owner_name, 'owner_detail': owner_detail,
         'query_string': urlencode({'return_to': review_return}),
         'evidence': json.dumps(finding.evidence, indent=2, ensure_ascii=False) if request.GET.get('evidence') == '1' else None})
@@ -352,7 +358,75 @@ def review_approvals(request):
                 changed = apply_approval_policy(policy, request.user)
                 messages.success(request, f'Approval and execution settings saved. {changed} open reviews require new approval because their approval count changed.')
                 return redirect('review-approvals')
-    return render(request, 'inventory/review_approvals.html', {'form': form, 'mode_rows': preview(policy), 'previewed': previewed})
+    from .models import ApprovalRule
+    rules = [{'rule': rule, 'conditions': rule_conditions(rule)} for rule in ApprovalRule.objects.select_related('updated_by').order_by('-enabled', 'applies_to', 'name', 'pk')]
+    return render(request, 'inventory/review_approvals.html', {'form': form, 'mode_rows': preview(policy), 'previewed': previewed, 'rules': rules})
+
+
+def rule_conditions(rule):
+    from .approval_modes import MEMBERSHIP_TYPES, ACTIONS, CATEGORY_NAMES
+    from .findings import LABELS
+    from .models import TransientEmptinessPolicy
+    parts = [rule.get_applies_to_display()]
+    if rule.finding_kinds:
+        parts.append('Finding: ' + ', '.join(LABELS.get(kind, kind) for kind in rule.finding_kinds))
+    if rule.membership_types:
+        parts.append('Membership: ' + ', '.join(dict(MEMBERSHIP_TYPES).get(v, v).split(' (')[0] for v in rule.membership_types))
+    if rule.usage:
+        parts.append(rule.get_usage_display())
+    if rule.vdi_match == 'selected':
+        names = list(TransientEmptinessPolicy.objects.filter(pk__in=rule.vdi_policy_ids).order_by('name').values_list('name', flat=True))
+        parts.append('VDI policy: ' + (', '.join(names) if names else 'none remaining (matches nothing)'))
+    elif rule.vdi_match:
+        parts.append(rule.get_vdi_match_display())
+    if rule.actions:
+        parts.append('Action: ' + ', '.join(dict(ACTIONS).get(v, v) for v in rule.actions))
+    if rule.categories:
+        parts.append('Category: ' + ', '.join(dict(CATEGORY_NAMES).get(v, v) for v in rule.categories))
+    if rule.applied_to:
+        parts.append(rule.get_applied_to_display())
+    return parts
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def approval_rule(request, rule_id=None):
+    from .models import ApprovalRule, WorkspacePolicy
+    from .forms import ApprovalRuleForm
+    from .approval_modes import rule_preview, CATEGORIES
+    from .usability import policy as workspace_policy
+    if not request.user.is_superuser:
+        return HttpResponseForbidden('Administrator access is required.')
+    instance = get_object_or_404(ApprovalRule, pk=rule_id) if rule_id else ApprovalRule(applies_to='groups')
+    action = request.POST.get('action', '')
+    form = ApprovalRuleForm(request.POST if request.method == 'POST' and action != 'delete-preview' and action != 'delete' else None, instance=instance)
+    summary, previewed = None, ''
+    if request.method == 'POST' and action in ('delete-preview', 'delete') and instance.pk:
+        if action == 'delete':
+            with transaction.atomic():
+                WorkspacePolicy.objects.select_for_update().filter(pk=1).first()
+                ApprovalRule.objects.select_for_update().filter(pk=instance.pk).delete()
+                from .finding_workflow import apply_approval_policy
+                changed = apply_approval_policy(workspace_policy(), request.user)
+            messages.success(request, f'Approval rule “{instance.name}” deleted. {changed} open reviews require new approval because their approval count changed.')
+            return redirect('review-approvals')
+        summary, previewed = rule_preview(workspace_policy(), instance, replace_pk=instance.pk, delete=True), 'delete'
+    elif request.method == 'POST' and form.is_valid():
+        if action == 'save':
+            with transaction.atomic():
+                # Same lock as the approval settings page: one approval-policy change at a time.
+                WorkspacePolicy.objects.select_for_update().filter(pk=1).first()
+                rule = form.save(commit=False)
+                rule.updated_by = request.user
+                rule.save()
+                from .finding_workflow import apply_approval_policy
+                changed = apply_approval_policy(workspace_policy(), request.user)
+            messages.success(request, f'Approval rule “{rule.name}” saved. {changed} open reviews require new approval because their approval count changed.')
+            return redirect('review-approvals')
+        summary, previewed = rule_preview(workspace_policy(), form.save(commit=False), replace_pk=instance.pk), 'save'
+    return render(request, 'inventory/approval_rule.html', {'form': form, 'rule': instance, 'summary': summary, 'previewed': previewed,
+        'kind_scopes': {kind: scope for scope, (_, kinds) in CATEGORIES.items() for kind in kinds},
+        'group_fields': ApprovalRuleForm.GROUP_FIELDS, 'firewall_fields': ApprovalRuleForm.FIREWALL_FIELDS, 'rule_fields': ApprovalRuleForm.RULE_FIELDS})
 
 
 @login_required

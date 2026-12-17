@@ -80,6 +80,10 @@ def approvals_valid(finding):
     if readiness['status'] == 'blocked': raise ValidationError(readiness['message'])
     stages = ['owner', 'second'] if finding.required_approvals == 2 else ['owner']
     if finding.required_approvals not in (1, 2): raise ValidationError('Invalid approval requirement.')
+    from .approval_modes import finding_floor
+    from .usability import policy
+    if finding_floor(finding, policy()) > finding.required_approvals:
+        raise ValidationError('Current approval rules require four-eyes for this finding. Repeat the review with two approvals.')
     digest = review_fingerprint(finding.kind, finding.evidence)
     decisions = [finding.approvals.get(stage, {}) for stage in stages]
     if any(not d.get('actor_id') or d.get('fingerprint') != digest for d in decisions):
@@ -1046,7 +1050,7 @@ def reference_cleanup(request, pk):
         if not item.cleanup_plan:
             return HttpResponse('This item has no supported reference cleanup plan.', status=404)
         digest = cleanup.fingerprint(item)
-        required_count = cleanup.requirement(item.finding) if item.finding else 2
+        required_count = cleanup.requirement(item.finding, item.cleanup_plan) if item.finding else 2
         available = (batch.status == 'preview_ready' and not batch.confirmed_at and item.status == 'cleanup_review')
         if request.method == 'POST':
             try:

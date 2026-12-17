@@ -7,15 +7,17 @@ import urllib3
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.utils import timezone
-from .approval_modes import required
 from .usability import policy
 from .audit_events import record
 from .execution_policy import executor
 
 
-def requirement(finding):
+def requirement(finding, plan=None):
+    # Category fallbacks for both object types, plus every approval rule matching an edited rule.
+    from .approval_modes import cleanup_requirement, fallback
     settings = policy()
-    return max(finding.required_approvals, required('empty_group', settings), required('disabled', settings))
+    return max(finding.required_approvals, fallback('empty_group', settings), fallback('disabled', settings),
+               cleanup_requirement(plan, settings, finding.environment_id))
 
 
 def fingerprint(item):
@@ -183,7 +185,7 @@ def finish_rule(child, item, outcome):
 
 def validate_approvals(item, *, require_complete=True):
     from .deletion import permitted
-    required_count = requirement(item.finding)
+    required_count = requirement(item.finding, item.cleanup_plan)
     digest = fingerprint(item)
     decisions = item.cleanup_approvals
     actors = set()

@@ -267,6 +267,29 @@ lines, firewall overview card (only for snapshots with trends), and
 the second collection. Tests: `test_counter_trend`, `test_demo_data`,
 `tests-js/evidence-summary`.
 
+### Approval rules (not yet published)
+
+`models.ApprovalRule` (migration 0072) holds attribute rules: `applies_to`
+(groups/rules/policies), JSON lists `finding_kinds`, `membership_types`, `actions`,
+`categories`, `vdi_policy_ids`, choices `usage`, `vdi_match`, `applied_to`, plus
+`required_approvals` and `execution_mode`. `approval_modes.decide` evaluates enabled
+rules against saved finding evidence (cached per settings object via
+`active_rules`); a missing value never matches; strictest match wins, otherwise the
+category override/default (`fallback`). `required(kind, policy, evidence, env)` is
+used at finding creation, recalculation, assignment/reopen, the finding page and
+`apply_approval_policy` (which now loads evidence only when rules exist). Rule-only
+safety (`rule_floor` / `finding_floor`): first owner approval records a stricter rule,
+`findings.synchronize` invalidates second-review/ready findings whose rule floor rose,
+and `deletion.approvals_valid` blocks; default/category changes deliberately keep their
+assignment/reopen/save timing (see `test_finding_workflow`). Reference cleanup
+`requirement(finding, plan)` adds `cleanup_requirement` over edited rules (finding
+type ignored, stricter); `execution_policy.eligible_ids` intersects rule execution
+modes. Saving a VDI policy re-applies approvals when a rule uses `vdi_match`. UI:
+rules list on `review_approvals.html`, editor `approval_rule.html` with
+`rule_preview`, `static/approval-rules.js` (scope switching clears hidden choices),
+deciding rule link and outdated notice on the finding page. Audited via
+`audit_signals`. Tests: `test_approval_rules`, `tests-js/approval-rules`.
+
 ### DFW exclusion list (published in `development-4a9dd58`)
 
 `collector.read_exclusion_list` reads `/infra/settings/firewall/security/exclude-list`

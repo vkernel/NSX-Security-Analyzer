@@ -124,7 +124,7 @@ def review(request, pk):
                     else:
                         for item in pending:
                             item.cleanup_approvals = item.cleanup_approvals + [{'actor_id':str(request.user.pk),'actor_name':user_label(request.user),'fingerprint':cleanup.fingerprint(item),'at':timezone.now().isoformat()}]
-                            if len({str(d['actor_id']) for d in item.cleanup_approvals}) >= cleanup.requirement(item.finding):
+                            if len({str(d['actor_id']) for d in item.cleanup_approvals}) >= cleanup.requirement(item.finding, item.cleanup_plan):
                                 cleanup.validate_approvals(item)
                                 item.status='verified'
                                 item.message='Cleanup approvals complete. Confirm execution or refresh expired verification.'
@@ -138,7 +138,7 @@ def review(request, pk):
         item.execution_guidance = describe(request.user, item) if item.status == 'verified' else ''
         item.plan_summary=cleanup.summary(item.cleanup_plan) if item.cleanup_plan else 'Delete this object after fresh execution checks.'
         item.approval_count=len({str(d.get('actor_id')) for d in item.cleanup_approvals})
-        item.approval_required=cleanup.requirement(item.finding) if item.cleanup_plan and item.finding else 0
+        item.approval_required=cleanup.requirement(item.finding, item.cleanup_plan) if item.cleanup_plan and item.finding else 0
         item.plan_status = {'verified':'Ready for confirmation', 'cleanup_review':'Awaiting cleanup approval', 'cleanup_recheck':'Rechecking approved cleanup', 'pending':'Waiting for verification', 'deleted':'Deleted', 'blocked':'Blocked', 'failed':'Failed', 'cancelled':'Cancelled', 'not_attempted':'Not attempted'}.get(item.status, item.status.replace('_',' ').capitalize())
     pending_items = [item for item in items if item.status == 'cleanup_review']
     remaining = sum(max(0, item.approval_required-item.approval_count) for item in pending_items)

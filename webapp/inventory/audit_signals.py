@@ -8,6 +8,7 @@ from django.dispatch import receiver
 from .audit_events import record
 
 FIELDS = {
+    'ApprovalRule': ('name', 'enabled', 'applies_to', 'finding_kinds', 'membership_types', 'usage', 'vdi_match', 'vdi_policy_ids', 'actions', 'categories', 'applied_to', 'required_approvals', 'execution_mode', 'updated_by_id'),
     'TransientEmptinessPolicy': ('name', 'enabled', 'environment_id', 'tag_scope', 'reason', 'mode', 'empty_days', 'minimum_observations', 'maximum_gap_hours'),
     'LDAPConfiguration': ('enabled', 'server_url', 'secondary_server_url', 'user_base', 'username_attribute', 'identity_attribute', 'viewer_group', 'operator_group', 'admin_group'),
     'KeycloakConfiguration': ('enabled', 'issuer', 'client_id', 'role_source', 'viewer_role', 'operator_role', 'admin_role'),
@@ -49,7 +50,7 @@ def after_save(sender, instance, created, raw=False, **kwargs):
 
 
 def after_delete(sender, instance, **kwargs):
-    if sender._meta.apps is apps and sender.__name__ in ('Environment', 'User', 'Group', 'FindingPolicy'):
+    if sender._meta.apps is apps and sender.__name__ in ('Environment', 'User', 'Group', 'FindingPolicy', 'ApprovalRule'):
         record(sender.__name__.lower()+'.deleted', sender.__name__, instance.pk)
 
 
@@ -86,7 +87,7 @@ def permissions_changed(sender, instance, action, pk_set, reverse, **kwargs):
 
 # Derived snapshot rows are not audited individually. Scoped receivers allow
 # Django to delete their large relationship indexes directly in SQL.
-for _model in ('Environment', 'FindingPolicy'):
+for _model in ('Environment', 'FindingPolicy', 'ApprovalRule'):
     post_delete.connect(after_delete, sender=apps.get_model('inventory', _model), dispatch_uid='audit-delete-' + _model)
 post_delete.connect(after_delete, sender=get_user_model(), dispatch_uid='audit-delete-user')
 post_delete.connect(after_delete, sender=Group, dispatch_uid='audit-delete-group')
