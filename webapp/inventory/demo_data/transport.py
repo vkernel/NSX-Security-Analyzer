@@ -178,10 +178,22 @@ class SyntheticManager:
             rows = [{key: segments[path][key] for key in ('resource_type', 'id', 'display_name', 'path')}
                     for path in sorted(inv.segment_paths(group_path)) if path in segments]
         elif endpoint == 'pods':
-            rows = list(inv.pods.get(group_path, []))  # NSX returns an empty list for other group types.
+            rows = nested_pods(inv.pods.get(group_path, []))  # NSX returns an empty list for other group types.
         else:
             rows = []
         return 200, page(rows, params)
+
+
+def nested_pods(pods):
+    """Documented NSX shape: results[] -> cluster[] -> namespaces[] -> pods[] {id, display_name}."""
+    clusters = {}
+    for pod in pods:
+        cluster = clusters.setdefault(pod['cluster_id'], {'cluster_id': pod['cluster_id'],
+                                                          'cluster_name': pod['cluster_name'], 'namespaces': {}})
+        namespace = cluster['namespaces'].setdefault(pod['namespace'], {
+            'id': pod['namespace'], 'display_name': pod['namespace'], 'pods': []})
+        namespace['pods'].append({'id': pod['id'], 'display_name': pod['display_name']})
+    return [{'cluster': [dict(cluster, namespaces=list(cluster['namespaces'].values()))]} for cluster in clusters.values()]
 
 
 class FakePool:

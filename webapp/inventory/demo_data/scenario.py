@@ -441,8 +441,8 @@ def _groups(inventory, apps):
         portal = _group(inventory, f'{code}-K8S-PORTAL', f'{code}-K8S-PORTAL-PODS', [pod_condition('app|portal')],
                         'Antrea: portal pods', group_type=['ANTREA'])
         inventory.pods[portal] = [
-            {'resource_type': 'ContainerPod', 'display_name': f'portal-web-{index}', 'external_id': ident(p.key, 'pod', f'portal-{index}'),
-             'namespace': 'portal', 'container_cluster_id': cluster} for index in range(2)]
+            {'id': f'portal-web-{index}', 'display_name': f'portal-web-{index}', 'namespace': 'portal',
+             'cluster_id': cluster, 'cluster_name': f'{code.lower()}-k8s'} for index in range(2)]
         _group(inventory, f'{code}-K8S-BATCH', f'{code}-K8S-BATCH-PODS', [pod_condition('app|batch')],
                'Antrea: batch jobs (not used in firewall rules)', group_type=['ANTREA'])
     retired = apps[3][1] if len(apps) > 3 else apps[-1][1]

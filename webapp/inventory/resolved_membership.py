@@ -25,12 +25,76 @@ def member_record(value, endpoint):
         fields += ('resource_type', 'namespace', 'namespace_id', 'namespace_name', 'container_cluster_id',
                    'cluster_id', 'cluster_name', 'container_project_id')
     row = {key: value[key] for key in fields if key in value}
-    identity = next((row[key] for key in ('external_id', 'path', 'id', 'realization_specific_identifier', 'ip_address')
-                     if isinstance(row.get(key), str) and row[key]), None)
+    identity = next((row[key] for key in ('external_id', 'path') if isinstance(row.get(key), str) and row[key]), None)
+    if not identity and endpoint == POD_ENDPOINT:
+        identity = pod_identity(row)
+    identity = identity or next((row[key] for key in ('id', 'realization_specific_identifier', 'ip_address')
+                                 if isinstance(row.get(key), str) and row[key]), None)
     if not identity:
         raise ValueError('Member has no stable identity')
     name = row.get('display_name')
     return dict(row, identity=identity, name=name if isinstance(name, str) and name else identity)
+
+
+def pod_identity(row):
+    """Pod ids are only documented as unique inside their namespace and cluster: qualify them."""
+    def text(*keys):
+        return next((row[key] for key in keys if isinstance(row.get(key), str) and row[key]), None)
+    pod = text('id', 'display_name')
+    if not pod:
+        return None
+    scope = [part for part in (text('cluster_id', 'container_cluster_id', 'cluster_name'),
+                               text('namespace_id', 'namespace_name', 'namespace')) if part]
+    return '/'.join(scope + [pod])
+
+
+def pod_records(values):
+    """Flatten an NSX pods page into pod records with their namespace and cluster context.
+
+    The documented shape is results[] -> cluster[] -> namespaces[] -> pods[]; the API example
+    also shows results[] -> {cluster_id, pods[]}. Flat pod records are accepted unchanged.
+    """
+    rows = []
+
+    def pods(container, context):
+        values = container.get('pods')
+        if values is None:
+            return
+        if not isinstance(values, list):
+            raise ValueError('Malformed pod member list')
+        for pod in values:
+            if not isinstance(pod, dict):
+                raise ValueError('Malformed member identity')
+            rows.append({**context, **pod})
+
+    def cluster(value):
+        if not isinstance(value, dict):
+            raise ValueError('Malformed pod cluster record')
+        context = {key: value[key] for key in ('cluster_id', 'cluster_name') if isinstance(value.get(key), str)}
+        namespaces = value.get('namespaces')
+        if namespaces is not None:
+            if not isinstance(namespaces, list):
+                raise ValueError('Malformed pod namespace list')
+            for namespace in namespaces:
+                if not isinstance(namespace, dict):
+                    raise ValueError('Malformed pod namespace record')
+                scope = dict(context)
+                if isinstance(namespace.get('display_name'), str):
+                    scope['namespace_name'] = namespace['display_name']
+                if isinstance(namespace.get('id'), str):
+                    scope['namespace_id'] = namespace['id']
+                pods(namespace, scope)
+        pods(value, context)
+
+    for value in values:
+        if isinstance(value, dict) and isinstance(value.get('cluster'), list):
+            for item in value['cluster']:
+                cluster(item)
+        elif isinstance(value, dict) and ('namespaces' in value or 'pods' in value):
+            cluster(value)
+        else:
+            rows.append(value)
+    return rows
 
 
 def endpoint_plan(group):
@@ -82,7 +146,8 @@ def collect(client, group, *, probe=None, testing=False, limit=MEMBER_LIMIT, bud
                 and probe.results.get('virtual-machines') == 'negative'):
             result.update(status='not_collected', notes=['No resolved VM members returned; supplementary member list was not requested.'])
             continue
-        seen, cursors, expected, raw_count, pages = {}, set(), None, 0, 0
+        seen, cursors, expected, raw_count, pages, wrappers = {}, set(), None, 0, 0, 0
+        nested = endpoint == POD_ENDPOINT
         reuse = isinstance(cached, dict) and isinstance(cached.get('results'), list)
         params = {'page_size': 1 if testing else PAGE_SIZE}
         try:
@@ -108,8 +173,10 @@ def collect(client, group, *, probe=None, testing=False, limit=MEMBER_LIMIT, bud
                     if expected is not None and expected != count:
                         result['notes'].append('Reported member total changed during pagination.')
                     expected = count if expected is None else expected
-                result['reported_count'] = expected
-                values = page['results']
+                # A pods result_count counts cluster wrappers, not pods: use it only for completeness.
+                result['reported_count'] = None if nested else expected
+                wrappers += len(page['results'])
+                values = pod_records(page['results']) if nested else page['results']
                 raw_count += len(values)
                 for value in values:
                     row = member_record(value, endpoint)
@@ -126,9 +193,9 @@ def collect(client, group, *, probe=None, testing=False, limit=MEMBER_LIMIT, bud
                     result['notes'].append('Saved member limit reached; additional members may exist.')
                     break
                 if not cursor:
-                    if expected is not None and expected != len(seen):
+                    if expected is not None and expected != (wrappers if nested else len(seen)):
                         result['notes'].append('Returned identities do not match the reported member total; no continuation was supplied.')
-                    elif expected is None and len(values) >= requested_size:
+                    elif expected is None and len(page['results']) >= requested_size:
                         result['notes'].append('Full page without a total or continuation; completeness is unknown.')
                     result['status'] = 'partial' if result['notes'] else 'complete'
                     break

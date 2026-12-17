@@ -102,6 +102,47 @@ class SavedPodMembersTests(TestCase):
             read(snapshot.pk, GROUP, 'namespaces')
 
 
+def documented_page(*namespaces, cluster_id='cluster-uuid-1', cluster_name='k8s-prd'):
+    """NSX documents results[] -> cluster[] -> namespaces[] -> pods[] {display_name, id, path}."""
+    return {'cluster': [{'cluster_id': cluster_id, 'cluster_name': cluster_name, 'namespaces': [
+        {'id': name, 'display_name': name, 'pods': pods} for name, pods in namespaces]}]}
+
+
+class NestedPodResponseTests(SimpleTestCase):
+    """Regression: nested cluster records were parsed as pods ('Member has no stable identity')."""
+
+    def test_documented_nested_pages_are_flattened_with_namespace_and_cluster(self):
+        page = documented_page(('shop', [{'id': 'web-0', 'display_name': 'web-0'}, {'id': 'web-1', 'display_name': 'web-1'}]),
+                               ('batch', [{'id': 'web-0', 'display_name': 'web-0'}]))
+        pods = gather(FakeNSX([page]), antrea())['pods']
+        self.assertEqual(pods['status'], 'complete')
+        self.assertIsNone(pods['reported_count'])  # result_count counts cluster records, not pods.
+        self.assertEqual([(row['name'], row['namespace_name'], row['cluster_name'], row['identity']) for row in pods['items']], [
+            ('web-0', 'batch', 'k8s-prd', 'cluster-uuid-1/batch/web-0'),
+            ('web-0', 'shop', 'k8s-prd', 'cluster-uuid-1/shop/web-0'),
+            ('web-1', 'shop', 'k8s-prd', 'cluster-uuid-1/shop/web-1')])
+
+    def test_example_shape_and_pod_paths_are_accepted(self):
+        page = {'cluster_id': 'c-1', 'pods': [{'id': 'p-1', 'display_name': 'api-0', 'path': '/infra/pods/p-1'}]}
+        [row] = gather(FakeNSX([page]), antrea())['pods']['items']
+        self.assertEqual((row['identity'], row['name'], row['cluster_id']), ('/infra/pods/p-1', 'api-0', 'c-1'))
+
+    def test_clusters_without_pods_are_empty_not_members(self):
+        from .collector import membership
+        page = documented_page(('shop', []))
+        pods = gather(FakeNSX([page]), antrea())['pods']
+        self.assertEqual((pods['status'], pods['items'], pods['notes']), ('complete', [], [POD_EMPTY_NOTE]))
+        self.assertEqual(membership(FakeNSX([page]), antrea())[0], 'not_supported')
+        self.assertEqual(membership(FakeNSX([documented_page(('shop', [{'id': 'web-0'}]))]), antrea())[0], 'nonempty')
+
+    def test_malformed_nested_records_fail_visibly(self):
+        for page in ({'cluster': [{'namespaces': [{'id': 'shop', 'pods': [{}]}]}]},
+                     {'cluster': [{'namespaces': 'shop'}]}):
+            pods = gather(FakeNSX([page]), antrea())['pods']
+            self.assertEqual(pods['status'], 'unavailable')
+            self.assertTrue(pods['notes'][0].startswith('Membership read failed: '))
+
+
 class ContainerMembershipDecisionTests(SimpleTestCase):
     def test_pods_prove_membership_but_empty_or_missing_pod_lists_never_prove_emptiness(self):
         from .collector import membership

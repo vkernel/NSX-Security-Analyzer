@@ -828,12 +828,12 @@ def membership(client, group, group_inventory=None, scope=None, vm_fast=False):
         # Pods are the members of Antrea/Kubernetes groups. One read-only page is kept for
         # browsing. Only a positive result is evidence; empty or failed reads change nothing.
         try:
+            from .resolved_membership import pod_records
             page = client.get(group["path"] + "/members/pods", {"page_size": 1000})
-            count = page.get("result_count") if isinstance(page, dict) else None
-            if isinstance(page, dict) and isinstance(page.get("results"), list) and (
-                    page["results"] or (type(count) is int and count > 0)):
+            # Pods are nested under cluster and namespace records; only an actual pod proves membership.
+            if isinstance(page, dict) and isinstance(page.get("results"), list) and pod_records(page["results"]):
                 return "nonempty", ["Resolved members found: pods"]
-        except AuditError:
+        except (AuditError, ValueError):
             pass
     planned_endpoints = membership_endpoints(group)
     fast = vm_fast and vm_fast_eligible(group) and not issues and not limitations

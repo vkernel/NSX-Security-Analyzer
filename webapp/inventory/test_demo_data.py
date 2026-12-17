@@ -119,6 +119,7 @@ class LoadDemoDataTests(TestCase):
         portal, batch = groups[scenario.GROUPS + 'PRD-K8S-PORTAL'], groups[scenario.GROUPS + 'PRD-K8S-BATCH']
         self.assertEqual((portal['container_membership'], portal['membership']), ('antrea', 'nonempty'))
         self.assertEqual(len(portal['resolved_membership']['endpoints']['pods']['items']), 2)
+        self.assertEqual({row['namespace_name'] for row in portal['resolved_membership']['endpoints']['pods']['items']}, {'portal'})
         self.assertEqual(batch['membership'], 'not_supported')
         self.assertIn(CONTAINER_NOTE, batch['notes'])
         self.assertFalse(Finding.objects.filter(environment=environment, path__in=[portal['path'], batch['path']], kind='empty_group').exists())

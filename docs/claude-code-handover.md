@@ -237,6 +237,16 @@ Production NSX has `PRD-K8S-PORTAL` (2 pods) and `PRD-K8S-BATCH` (none). Tests:
 `test_container_membership`, `test_demo_data`, `tests-js/evidence-summary` and
 `evidence-tables`.
 
+Fix after 4a9dd58 (not yet published): a live NSX returned the documented nested pod
+page (`results[] -> cluster[] -> namespaces[] -> pods[] {display_name, id, path}`), and
+4a9dd58 read each cluster record as a pod ("Member has no stable identity").
+`resolved_membership.pod_records` now flattens nested pages (also the API example's
+`{cluster_id, pods[]}` and flat records), adds namespace/cluster context, and qualifies
+pod identities as `cluster/namespace/pod` unless a path exists. A pods `result_count`
+counts cluster records, so it is used only for completeness and not saved as
+`reported_count`. The `membership()` probe counts actual pods only. The demo transport
+returns the nested shape. Open check: confirm against a live manager after publication.
+
 ### DFW exclusion list (published in `development-4a9dd58`)
 
 `collector.read_exclusion_list` reads `/infra/settings/firewall/security/exclude-list`
