@@ -30,16 +30,16 @@ requested. The remaining review backlog is listed under "Suggested next actions"
 | --- | --- |
 | Repository | [vkernel/NSX-Security-Analyzer](https://github.com/vkernel/NSX-Security-Analyzer) |
 | Branch | `development` |
-| Application commit | `218eff4e4128a397a0f165dcaf5f0d2de6afcc73` |
+| Application commit | `fc9bcb823bd48058aeff6efe5822885269b01c17` |
 | Application version | `0.5.3`; inspect the build revision as well as the version |
 | Mutable image | `vkernel/nsx-security-analyzer:development` |
-| Pinned image | `vkernel/nsx-security-analyzer:development-218eff4` |
-| Published image digest | `sha256:ce7516bd94905b5286a43ca4ab17dfbbee8be3b5ee0d7bcc7311b71f71b935fe` |
+| Pinned image | `vkernel/nsx-security-analyzer:development-fc9bcb8` |
+| Published image digest | `sha256:37ee1e845a4f618c01f8707be5d4281ecc486f6adb8a66f5b763639cdba17061` |
 | Platforms | `linux/amd64` and `linux/arm64` |
-| Latest migration | `0070_collection_slots_and_retry` |
+| Latest migration | `0071_findingpolicy_stale_hits_days` |
 
 These publication results were verified on 17 December 2026 (build date
-`2026-12-17T10:18:39Z`). Recheck mutable tags
+`2026-12-17T10:52:28Z`). Recheck mutable tags
 and the remote branch before a later publication. The handover documentation is
 published separately from the application image. The running cluster's revision
 and migration state must be inspected before claiming that a rollout is complete.
@@ -247,7 +247,7 @@ counts cluster records, so it is used only for completeness and not saved as
 `reported_count`. The `membership()` probe counts actual pods only. The demo transport
 returns the nested shape. Open check: confirm against a live manager after publication.
 
-### No new hits (not yet published)
+### No new hits (published in `development-fc9bcb8`)
 
 `collector.retain_counter_trend` (called from `retain_hit_history`) compares the
 current rule counters with the previous full collection via `counter_values` /
@@ -301,13 +301,13 @@ refreshes `#review-results` when the record panel closes, and closes the panel
 
 ## Verification baseline
 
-The published application baseline (`218eff4`) passed 1,117 Django tests,
-147 JavaScript tests and 117 offline collector tests on PostgreSQL 17 on
+The published application baseline (`fc9bcb8`) passed 1,129 Django tests,
+148 JavaScript tests and 117 offline collector tests on PostgreSQL 17 on
 17 December 2026. Both platform images, run by digest as the non-root user against
 separate empty databases, reported the build revision and date, ran fresh
-migrations to `0070`, passed the system check, flattened a nested pod page and
-contained no `.env` file. The previous published baseline (`4a9dd58`) passed
-1,113 Django tests and 147 JavaScript tests on 16 December 2026.
+migrations to `0071`, passed the system check, compared counters and contained
+the new static assets and no `.env` file. The previous published baseline
+(`218eff4`) passed 1,117 Django tests and 147 JavaScript tests the same day.
 The previous published baseline (`e0e1635`) passed 1,099 Django tests and
 144 JavaScript tests on 15 December 2026. Before that (`937fe7f`) passed 1,095 Django tests and
 142 JavaScript tests on 17 November 2026; the offline collector tests (113, 9
