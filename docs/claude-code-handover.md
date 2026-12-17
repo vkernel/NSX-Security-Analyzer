@@ -30,16 +30,16 @@ requested. The remaining review backlog is listed under "Suggested next actions"
 | --- | --- |
 | Repository | [vkernel/NSX-Security-Analyzer](https://github.com/vkernel/NSX-Security-Analyzer) |
 | Branch | `development` |
-| Application commit | `8f0ed5a9b089f6ee355bea260b4e9aa0e2c7a083` |
+| Application commit | `53a3bd9faa5344e9533ffb09eb3f83cbb838caef` |
 | Application version | `0.5.3`; inspect the build revision as well as the version |
 | Mutable image | `vkernel/nsx-security-analyzer:development` |
-| Pinned image | `vkernel/nsx-security-analyzer:development-8f0ed5a` |
-| Published image digest | `sha256:701786effc4416564de34c6c04239a0bbbe574f4d4d0c82f62ea8e9b7a6a953d` |
+| Pinned image | `vkernel/nsx-security-analyzer:development-53a3bd9` |
+| Published image digest | `sha256:761e5a1bebc866fd8a3c443d9d1e50b36568e538f7d603f7c71639fecbb65ebd` |
 | Platforms | `linux/amd64` and `linux/arm64` |
-| Latest migration | `0072_approval_rules` |
+| Latest migration | `0073_approvalrule_batch_approval` |
 
 These publication results were verified on 17 December 2026 (build date
-`2026-12-17T14:18:32Z`). Recheck mutable tags
+`2026-12-17T14:46:59Z`). Recheck mutable tags
 and the remote branch before a later publication. The handover documentation is
 published separately from the application image. The running cluster's revision
 and migration state must be inspected before claiming that a rollout is complete.
@@ -290,7 +290,7 @@ rules list on `review_approvals.html`, editor `approval_rule.html` with
 deciding rule link and outdated notice on the finding page. Audited via
 `audit_signals`. Tests: `test_approval_rules`, `tests-js/approval-rules`.
 
-### Batch review (local, not yet published)
+### Batch review (published in `development-53a3bd9`)
 
 `inventory/batch_review.py`: bulk actions `approve` / `reject` on findings
 (`bulk_actions.ACTIONS['findings']`) route to `batch_review.review`. `eligibility`
@@ -342,12 +342,13 @@ refreshes `#review-results` when the record panel closes, and closes the panel
 
 ## Verification baseline
 
-The published application baseline (`8f0ed5a`) passed 1,144 Django tests,
+The published application baseline (`53a3bd9`) passed 1,155 Django tests,
 151 JavaScript tests and 117 offline collector tests on PostgreSQL 17 on
 17 December 2026. Both platform images, run by digest as the non-root user against
 separate empty databases, reported the build revision and date, ran fresh
-migrations to `0072`, passed the system check, evaluated approval-rule matching
-(no rules after migration) and contained the new static assets and no `.env` file.
+migrations to `0073`, passed the system check, evaluated batch comparison and
+similar-finding keys, and contained the batch review template and no `.env` file.
+The previous published baseline (`8f0ed5a`) passed 1,144 Django tests the same day.
 The previous published baseline (`fc9bcb8`) passed 1,129 Django tests and
 148 JavaScript tests the same day. The previous published baseline
 (`218eff4`) passed 1,117 Django tests and 147 JavaScript tests the same day.
