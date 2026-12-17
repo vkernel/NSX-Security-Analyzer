@@ -1,0 +1,29 @@
+{% extends 'base.html' %}{% block content %}
+<a class="breadcrumb" href="{{ back }}">← Back to reviews</a>
+{% if action == 'approve' %}{% include 'components/page_header.html' with title=title description='Check the selected findings together. Each finding is still checked and recorded on its own.' only %}{% else %}{% include 'components/page_header.html' with title=title description='Reject the selected findings with one reason. Each finding keeps its own history.' only %}{% endif %}
+{% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+{% if results %}
+<p class="notice success" role="status">{{ decided }} {% if action == 'approve' %}approved{% else %}rejected{% endif %} · {{ skipped_count }} skipped · {{ failed }} failed. Batch <code>{{ batch.id|slice:':12' }}</code>.</p>
+<div class="table-scroll"><table><thead><tr><th>Finding</th><th>Environment</th><th>Outcome</th></tr></thead><tbody>{% for row in results %}<tr><td>{% if row.finding %}<a href="{% url 'finding-detail' row.finding.environment_id row.finding.pk %}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</td><td>{{ row.environment }}</td><td><strong>{{ row.result }}</strong><small>{{ row.message }}</small></td></tr>{% endfor %}</tbody></table></div>
+<p><a class="button primary" href="{{ back }}">Return to reviews</a></p>
+{% else %}
+<section class="form-card batch-summary" aria-labelledby="batch-summary-heading">
+<h2 id="batch-summary-heading">{{ eligible }} of {{ rows|length }} selected finding{{ rows|length|pluralize }} can be {% if action == 'approve' %}approved{% else %}rejected{% endif %} in this batch</h2>
+{% if shared %}<p class="muted">Shared by all {{ eligible }}:</p><dl class="batch-shared">{% for fact in shared %}<div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>{% endfor %}</dl>{% endif %}
+{% if columns %}<p class="notice" role="status"><strong>Differences found.</strong> Highlighted values differ from most of the selection. Check them before you continue{% if action == 'approve' %}, or remove those findings and review them individually{% endif %}.</p>{% elif eligible > 1 %}<p class="muted">No differences in the compared evidence.</p>{% endif %}
+</section>
+{% if eligible %}<section class="form-card" aria-labelledby="batch-list-heading"><h2 id="batch-list-heading">Findings in this batch</h2>
+<div class="table-scroll"><table class="batch-table"><thead><tr><th>Finding</th><th>Environment</th>{% for column in columns %}<th>{{ column.label }}</th>{% endfor %}<th>Observed</th><th><span class="visually-hidden">Evidence</span></th></tr></thead><tbody>
+{% for row in rows %}{% if not row.skip %}<tr><td><a href="{% url 'finding-detail' row.finding.environment_id row.finding.pk %}" target="_blank" rel="noopener">{{ row.name }}</a><small>{{ row.finding.path }}</small></td><td>{{ row.environment }}</td>{% for cell in row.cells %}<td{% if cell.differs %} class="batch-differs"{% endif %}>{% if cell.differs %}<span class="pill warning">{{ cell.value }}</span><span class="visually-hidden"> (differs)</span>{% else %}{{ cell.value }}{% endif %}</td>{% endfor %}<td>{{ row.finding.observation_days }} d<small>{{ row.finding.observation_count }} observation{{ row.finding.observation_count|pluralize }}</small></td><td><details><summary>Evidence</summary><dl class="batch-facts">{% for label, value in row.facts.items %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}<dt>Qualification</dt><dd>{{ row.finding.qualification_reason }}</dd></dl></details></td></tr>{% endif %}{% endfor %}
+</tbody></table></div></section>{% endif %}
+{% if skipped %}<section class="form-card" aria-labelledby="batch-skipped-heading"><h2 id="batch-skipped-heading">Not in this batch ({{ skipped }})</h2><p class="muted">These findings are left unchanged. Open them to review individually.</p>
+<div class="table-scroll"><table><thead><tr><th>Finding</th><th>Environment</th><th>Reason</th></tr></thead><tbody>{% for row in rows %}{% if row.skip %}<tr><td>{% if row.finding %}<a href="{% url 'finding-detail' row.finding.environment_id row.finding.pk %}">{{ row.name }}</a>{% else %}{{ row.name }}{% endif %}</td><td>{{ row.environment }}</td><td>{{ row.skip }}</td></tr>{% endif %}{% endfor %}</tbody></table></div></section>{% endif %}
+{% if eligible %}<form method="post" class="form-card">{% csrf_token %}<input type="hidden" name="action" value="{{ action }}"><input type="hidden" name="return_to" value="{{ back }}">{% for row in rows %}<input type="hidden" name="selected" value="{{ row.value }}">{% endfor %}
+<label for="batch-reason">{% if action == 'approve' %}Reason / checks performed{% else %}Reason for rejection{% endif %}</label><textarea id="batch-reason" name="reason" required maxlength="2000" rows="3">{{ reason }}</textarea><small>Recorded on every finding in this batch.</small>
+<p><label class="inline-check"><input type="checkbox" name="reviewed" value="yes" required> I reviewed the evidence of all {{ eligible }} finding{{ eligible|pluralize }} listed above.</label></p>
+<input type="hidden" name="confirm" value="yes">
+<div class="form-actions"><a class="button" href="{{ back }}">Cancel</a><button class="button {% if action == 'reject' %}danger{% else %}primary{% endif %}">{% if action == 'approve' %}Approve {{ eligible }} finding{{ eligible|pluralize }}{% else %}Reject {{ eligible }} finding{{ eligible|pluralize }}{% endif %}</button></div>
+<p class="muted small">Each finding is checked again when you confirm: unchanged since selection, still eligible, you are an allowed reviewer, and its evidence is current. Approval never deletes anything; NSX deletion keeps its own preview and live revalidation.</p></form>
+{% else %}<p><a class="button primary" href="{{ back }}">Return to reviews</a></p>{% endif %}
+{% endif %}
+{% endblock %}

@@ -51,7 +51,7 @@ def neighbours(request, environment, finding, return_to):
     from types import SimpleNamespace
     queue = queue_for(SimpleNamespace(GET=params,user=request.user), legacy=legacy)
     cleanup = tasks(request.user,environment=selected or None,queue='all')
-    rows, _, _ = listing(request,scoped,params,queue,cleanup)
+    rows, _, _, _, _ = listing(request,scoped,params,queue,cleanup,groups=False)
     paginator = Paginator(rows, table_page_size(request, params))
     page = paginator.get_page(params.get('page'))
     entries = list(page.object_list)

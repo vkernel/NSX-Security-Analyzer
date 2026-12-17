@@ -290,6 +290,24 @@ rules list on `review_approvals.html`, editor `approval_rule.html` with
 deciding rule link and outdated notice on the finding page. Audited via
 `audit_signals`. Tests: `test_approval_rules`, `tests-js/approval-rules`.
 
+### Batch review (local, not yet published)
+
+`inventory/batch_review.py`: bulk actions `approve` / `reject` on findings
+(`bulk_actions.ACTIONS['findings']`) route to `batch_review.review`. `eligibility`
+mirrors `decide` reviewer rules plus readiness (`blocked`/`manual` skipped) and
+`approval_modes.batch_blockers` (rules with `ApprovalRule.batch_approval=False`,
+migration 0073). Confirmation re-locks Environment then Finding
+(`select_for_update(of=('self',))`; the nullable owner join cannot be locked in
+PostgreSQL), checks the revision and eligibility again, then calls
+`finding_workflow.decide(..., batch={'id','size','action'})`, which stores `batch` on
+the approval decision and event details; `finding.batch_decision` audit event per
+batch. `compare` splits saved-evidence facts into shared values and differing columns
+(majority vs outliers). Reviews `row.can_decide` adds `approve reject` to
+`data-bulk-allowed`; `reviews.similar_key/parse_similar/apply_similar/similar_groups`
+provide `?similar=<env>:<kind>[:<VDI policy name>]` (groups of 2+, top 8, capped scan of
+5,000 rows, skipped for review navigation). Finding page: similar link and batch note.
+Tests: `test_batch_review`.
+
 ### DFW exclusion list (published in `development-4a9dd58`)
 
 `collector.read_exclusion_list` reads `/infra/settings/firewall/security/exclude-list`

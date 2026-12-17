@@ -9,7 +9,7 @@
 <div data-rule-scope="rules" class="form-grid">{% include 'inventory/check_group_field.html' with field=form.actions %}</div>
 <div data-rule-scope="rules policies" class="form-grid">{% include 'inventory/check_group_field.html' with field=form.categories %}{% include 'inventory/settings_field.html' with field=form.applied_to %}</div>
 </fieldset>
-<fieldset class="decision-settings"><legend>Result</legend><div class="form-grid">{% include 'inventory/settings_field.html' with field=form.required_approvals %}{% include 'inventory/settings_field.html' with field=form.execution_mode %}</div></fieldset>
+<fieldset class="decision-settings"><legend>Result</legend><div class="form-grid">{% include 'inventory/settings_field.html' with field=form.required_approvals %}{% include 'inventory/settings_field.html' with field=form.execution_mode %}{% include 'inventory/settings_field.html' with field=form.batch_approval %}</div></fieldset>
 <div class="form-actions"><button class="button" name="action" value="preview">Preview changes</button><button class="button primary" name="action" value="save">Save rule</button>{% if rule.pk %}<button class="button" name="action" value="delete-preview" formnovalidate>Preview deletion</button>{% endif %}</div>
 <p class="muted">Preview does not save anything. Saving applies to all environments and restarts open reviews whose approval count changes. No NSX objects are changed.</p></form>
 {% if summary %}<section class="form-card" aria-live="polite"><h2>{% if previewed == 'delete' %}Preview: delete this rule{% else %}Preview changes{% endif %}</h2>

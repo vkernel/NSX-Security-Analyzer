@@ -247,6 +247,7 @@ class ApprovalRule(models.Model):
     applied_to = models.CharField(max_length=16, blank=True, default='', choices=[('', 'Any'), ('any', 'Applied To is ANY (whole DFW)'), ('specific', 'Applied To lists specific objects')])
     required_approvals = models.PositiveSmallIntegerField(default=2, choices=[(1, 'Single approval'), (2, 'Four-eyes')])
     execution_mode = models.CharField(max_length=16, blank=True, default='', choices=[('', 'Inherit')] + EXECUTION_CHOICES)
+    batch_approval = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')

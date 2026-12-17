@@ -13,7 +13,8 @@ from .forms import BulkAssignmentForm
 from .audit_events import record
 
 ACTIONS = {
-    'findings': {'assign_me': 'Assign to me', 'assign': 'Assign owner', 'reassign': 'Reassign owner', 'release': 'Return to unassigned', 'export': 'Export selected evidence', 'preview': 'Preview deletion from NSX'},
+    'findings': {'assign_me': 'Assign to me', 'assign': 'Assign owner', 'reassign': 'Reassign owner', 'release': 'Return to unassigned', 'export': 'Export selected evidence', 'preview': 'Preview deletion from NSX',
+                 'approve': 'Approve selected', 'reject': 'Reject selected'},
     'cleanup': {'cancel': 'Cancel selected cleanup plans', 'export': 'Export selected plans'},
     'history': {'export': 'Export selected outcomes', 'configurations': 'Download saved configurations'},
     'collections': {'cancel': 'Cancel queued collections', 'export': 'Export selected diagnostics'},
@@ -78,6 +79,9 @@ def bulk(request, kind):
     context = {'kind': kind, 'action': action, 'title': ACTIONS[kind][action], 'rows': rows, 'back': back, 'assignment_form': form,
                'snapshot_id': request.POST.get('snapshot', ''), 'reason': request.POST.get('reason', ''),
                'needs_reason': action in ('release', 'reassign', 'cancel'), 'needs_owner': action in ('assign', 'reassign')}
+    if kind == 'findings' and action in ('approve', 'reject'):
+        from .batch_review import review
+        return review(request, action, rows, back)
     if kind == 'inventory' and action in ('compare', 'reviews'):
         for row in rows:
             obj = row['object']

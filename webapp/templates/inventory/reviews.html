@@ -8,6 +8,7 @@
 <form method="get" action="{% url 'my-work' %}" class="directory-toolbar" data-filter-toolbar>
 <input type="hidden" name="queue" value="{{ queue }}">
 {% if work_environment %}<input type="hidden" name="environment" value="{{ work_environment }}">{% endif %}
+{% if similar_active %}<input type="hidden" name="similar" value="{{ request.GET.similar }}">{% endif %}
 <div class="filter-search">{% include 'inventory/settings_field.html' with field=filter_form.q %}</div>
 <details class="filter-control"><summary>Filters</summary><div class="filter-fields">
 {% include 'inventory/settings_field.html' with field=filter_form.task_type %}
@@ -18,8 +19,9 @@
 <button class="button">Apply</button><a class="button" href="{% url 'my-work' %}?queue={{ queue }}{% if work_environment %}&amp;environment={{ work_environment }}{% endif %}">Clear filters</a>
 </form>
 {% if cleanup_limited %}<p class="notice">Cleanup tasks are limited to the latest 500 active plans. Select one environment to narrow the list.</p>{% endif %}
+{% if similar_active %}<p class="notice similar-active" role="status"><span>Showing similar findings: <strong>{{ similar_active }}</strong>. Select them all to approve or reject together.</span> <a href="{{ similar_clear }}">Show all</a></p>{% elif similar_groups %}<section class="similar-groups" aria-labelledby="similar-groups-heading"><h2 id="similar-groups-heading">Similar findings</h2><p class="muted">Findings with the same type and environment (and VDI policy) can be reviewed together.</p><ul>{% for group in similar_groups %}<li><a href="{{ group.url }}"><strong>{{ group.label }}</strong><span>{{ group.environment }}</span><span class="pill neutral">{{ group.count }}</span></a></li>{% endfor %}</ul></section>{% endif %}
 <p id="review-selection-status" role="status" aria-live="polite"></p>
-{% include 'components/bulk_toolbar.html' with bulk_kind='findings' bulk_id='bulk-work' %}
+{% include 'components/bulk_toolbar.html' with bulk_kind='findings' bulk_id='bulk-work' bulk_decisions=True %}
 {% if user.is_superuser %}{% include 'components/bulk_toolbar.html' with bulk_kind='cleanup' bulk_id='bulk-cleanup' %}{% endif %}
 {% include 'inventory/reviews_region.html' %}
 {% if not page.paginator.count and not filters_active %}

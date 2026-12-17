@@ -192,7 +192,7 @@ def evidence_error(finding):
 
 
 @transaction.atomic
-def decide(finding, actor, action, reason, owner=None, ticket='', manual_verified=False, manual_checks='', evidence_reference=''):
+def decide(finding, actor, action, reason, owner=None, ticket='', manual_verified=False, manual_checks='', evidence_reference='', batch=None):
     if not actor.is_active or not actor.is_staff:
         raise ValidationError('Operator or administrator access is required.')
     reason, ticket = reason.strip(), ticket.strip()
@@ -290,6 +290,9 @@ def decide(finding, actor, action, reason, owner=None, ticket='', manual_verifie
             if live_check:
                 decision['live_members'] = live_check.result.get('members', {})
                 decision['live_checked_at'] = live_check.finished_at.isoformat() if live_check.finished_at else None
+            if batch:
+                # Batch review: each finding keeps its own decision and fingerprint; the batch only links them.
+                decision['batch'] = dict(batch)
             finding.approvals = {**finding.approvals, 'owner' if before == 'owner_review' else 'second': decision}
             extra = {'decision': decision}
             finding.workflow_state = 'second_review' if before == 'owner_review' and finding.required_approvals == 2 else 'ready'
@@ -315,6 +318,8 @@ def decide(finding, actor, action, reason, owner=None, ticket='', manual_verifie
         extra = {'change_ticket': ticket}
     else:
         raise ValidationError('Unknown workflow action.')
+    if batch:
+        extra = {**extra, 'batch': dict(batch)}
     finding.revision += 1
     finding.save(update_fields=FIELDS + ['owner', 'revision'])
     event(finding, action, before, reason, actor, extra)

@@ -212,6 +212,11 @@ def finding_floor(finding, policy):
     return rule_floor(finding.kind, policy, finding.evidence, finding.environment_id)
 
 
+def batch_blockers(kind, policy, evidence=None, environment_id=None):
+    """Names of matching rules that require findings to be approved one at a time."""
+    return [rule.name for rule in decide(kind, policy, evidence, environment_id)['rules'] if not rule.batch_approval]
+
+
 def source(kind, policy, evidence=None, environment_id=None):
     return decide(kind, policy, evidence, environment_id)['source']
 

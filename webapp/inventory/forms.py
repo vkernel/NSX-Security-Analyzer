@@ -325,10 +325,11 @@ class ApprovalRuleForm(forms.ModelForm):
         from .models import ApprovalRule
         model = ApprovalRule
         fields = ['name', 'enabled', 'applies_to', 'finding_kinds', 'membership_types', 'usage', 'vdi_match', 'vdi_policy_ids',
-                  'actions', 'categories', 'applied_to', 'required_approvals', 'execution_mode']
-        labels = {'applies_to': 'Applies to', 'usage': 'Used by firewall rules', 'vdi_match': 'VDI policy',
+                  'actions', 'categories', 'applied_to', 'required_approvals', 'execution_mode', 'batch_approval']
+        labels = {'batch_approval': 'Allow batch approval', 'applies_to': 'Applies to', 'usage': 'Used by firewall rules', 'vdi_match': 'VDI policy',
                   'applied_to': 'Applied To', 'required_approvals': 'Approval', 'execution_mode': 'Who can confirm execution'}
-        help_texts = {'execution_mode': 'Inherit uses the category or default setting. When several rules set this, all of them must allow the user.',
+        help_texts = {'batch_approval': 'When off, matching findings must be approved one at a time. Batch rejection stays available.',
+                      'execution_mode': 'Inherit uses the category or default setting. When several rules set this, all of them must allow the user.',
                       'usage': '“Used” also covers groups whose usage could not be verified.',
                       'applied_to': 'A rule with Applied To ANY inherits its policy’s Applied To.'}
 

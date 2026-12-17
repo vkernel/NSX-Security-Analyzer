@@ -323,6 +323,29 @@ without saving. Saving resets approvals only where an open review's effective
 requirement changes; ownership and history remain and the reset is audited. Rejected
 and completed reviews are unchanged.
 
+### Batch review
+
+Similar findings, such as VDI groups that stay empty for the same policy, can be
+decided together. **Reviews → Similar findings** groups findings by type and
+environment (and VDI policy); open a group, select the findings on the page (up to 100)
+and choose **Approve selected** or **Reject selected** under Actions. The finding page
+also links to its similar findings.
+
+The batch page shows the facts every selected finding shares and highlights values that
+differ from most of the selection; expand **Evidence** on a row to see its details.
+Enter one reason and confirm that you reviewed the evidence of all listed findings.
+
+- Every finding goes through the same checks as a single decision when you confirm:
+  unchanged since selection, the assigned owner for the first approval, a different
+  reviewer for the second approval, current evidence and approval rules.
+- Findings that need manual dependency verification, whose evidence is blocked, or that
+  match an approval rule with **Allow batch approval** turned off are skipped and must be
+  reviewed individually. Batch rejection is always available to the allowed reviewer.
+- Each finding records its own decision with the batch ID and size; its page shows
+  "Approved in a batch of N findings". An audit event summarises the batch.
+- Batch approval never deletes objects. Deletion keeps its separate preview and live
+  revalidation.
+
 ### Approval rules
 
 Approval rules set the approval mode by object details instead of only by category.

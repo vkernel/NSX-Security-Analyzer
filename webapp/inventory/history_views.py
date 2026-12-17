@@ -238,6 +238,12 @@ def finding_detail(request, pk, finding_id):
     approval_source = decision['source'] if not terminal else 'Recorded review requirement'
     approval_rules = decision['deciding'] if not terminal else []
     # Deletion re-checks this; show it before anyone spends time on a review that cannot complete.
+    from .reviews import similar_key, parse_similar, apply_similar
+    similar_value = similar_key(finding.environment_id, finding.kind, finding.qualification_reason)
+    similar_count = apply_similar(Finding.objects.filter(present=True).exclude(workflow_state__in=['decommissioned', 'rejected']),
+                                  parse_similar(similar_value)).count() if not terminal else 0
+    from django.urls import reverse
+    similar_url = reverse('my-work') + '?' + urlencode({'queue': 'all', 'environment': finding.environment_id, 'similar': similar_value}) if similar_count > 1 else ''
     approval_outdated = (not terminal and bool(decision['rules']) and decision['approvals'] > finding.required_approvals
                          and finding.workflow_state != 'unassigned')
     approval_label = dict(Finding._meta.get_field('required_approvals').choices)[required_approvals]
@@ -262,6 +268,7 @@ def finding_detail(request, pk, finding_id):
         'can_unassign': bool(request.user.is_staff and finding.owner_id and finding.workflow_state != 'decommissioned'
                              and (finding.owner_id == request.user.pk or request.user.is_superuser)),
         'required_approvals': required_approvals, 'approval_label': approval_label, 'approval_source': approval_source, 'approval_rules': approval_rules, 'approval_outdated': approval_outdated,
+        'similar_url': similar_url, 'similar_count': similar_count,
         'label': 'Prolonged empty VDI group' if finding.qualification_reason.startswith('Prolonged empty VDI group') else LABELS.get(finding.kind, finding.kind), 'form': form, 'page': page, 'approval_decisions': decisions, 'readiness': readiness, 'can_decide': can_decide, 'progress': progress, 'facts': facts, 'owner_name': owner_name, 'owner_detail': owner_detail,
         'query_string': urlencode({'return_to': review_return}),
         'evidence': json.dumps(finding.evidence, indent=2, ensure_ascii=False) if request.GET.get('evidence') == '1' else None})

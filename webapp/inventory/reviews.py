@@ -98,10 +98,64 @@ def projection(rows, *, cleanup=False):
         task_assigned=Coalesce(Subquery(assigned.values('created_at')[:1]), 'first_seen')).values(*FIELDS)
 
 
-def listing(request, environment, params, queue, cleanup):
+VDI_PREFIX = 'Prolonged empty VDI group — '
+
+
+def similar_key(environment_id, kind, reason):
+    vdi = reason[len(VDI_PREFIX):].split(':', 1)[0] if reason.startswith(VDI_PREFIX) else ''
+    return f'{environment_id}:{kind}' + (f':{vdi}' if vdi else '')
+
+
+def parse_similar(value):
+    parts = (value or '').split(':', 2)
+    if len(parts) < 2 or not parts[0].isdecimal() or len(parts[0]) > 18 or not parts[1]:
+        return None
+    return {'environment_id': int(parts[0]), 'kind': parts[1], 'vdi': parts[2] if len(parts) == 3 else ''}
+
+
+def apply_similar(rows, similar):
+    rows = rows.filter(environment_id=similar['environment_id'], kind=similar['kind'])
+    if similar['vdi']:
+        return rows.filter(qualification_reason__startswith=VDI_PREFIX + similar['vdi'] + ':')
+    return rows.exclude(qualification_reason__startswith=VDI_PREFIX) if similar['kind'] == 'empty_group' else rows
+
+
+def similar_groups(rows, request, limit=8):
+    """Groups of at least two findings with the same type, environment and VDI policy."""
+    from .findings import LABELS
+    counts, names = {}, {}
+    for env_id, env_name, kind, reason in rows.order_by().values_list('environment_id', 'environment__name', 'kind', 'qualification_reason')[:5000]:
+        key = similar_key(env_id, kind, reason)
+        counts[key] = counts.get(key, 0) + 1
+        names[key] = env_name
+    result = []
+    for key, total in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:limit]:
+        if total < 2: continue
+        similar = parse_similar(key)
+        params = request.GET.copy()
+        for name in ('page', 'selected'): params.pop(name, None)
+        params['similar'] = key
+        result.append({'key': key, 'count': total, 'environment': names[key],
+                       'label': VDI_PREFIX + similar['vdi'] if similar['vdi'] else LABELS.get(similar['kind'], similar['kind']),
+                       'url': reverse('my-work') + '?' + params.urlencode()})
+    return result
+
+
+def similar_label(similar):
+    from .findings import LABELS
+    if not similar: return ''
+    environment = Environment.objects.filter(pk=similar['environment_id']).values_list('name', flat=True).first() or 'Unknown environment'
+    return (VDI_PREFIX + similar['vdi'] if similar['vdi'] else LABELS.get(similar['kind'], similar['kind'])) + ' · ' + environment
+
+
+def listing(request, environment, params, queue, cleanup, groups=True):
     form = ReviewFilterForm(params)
     rows = findings(request, environment, params, queue)
     tasks = [task for task in cleanup if cleanup_in_queue(task, request.user, queue)]
+    similar = parse_similar(params.get('similar'))
+    groups = [] if similar or not groups or not form.is_valid() else similar_groups(rows, request)
+    if similar:
+        rows, tasks = apply_similar(rows, similar), []
     if not form.is_valid():
         rows, tasks = rows.none(), []
     else:
@@ -129,7 +183,7 @@ def listing(request, environment, params, queue, cleanup):
     direction = params.get('direction') or ('desc' if params.get('sort') == 'updated' else 'asc')
     query = projection(rows).union(projection(cleanup_rows, cleanup=True)).order_by(
         ('-' if direction == 'desc' else '') + order, 'task_kind', 'task_id')
-    return query, form, {t['item'].pk: t for t in tasks}
+    return query, form, {t['item'].pk: t for t in tasks}, groups, similar
 
 
 def page_rows(request, page, cleanup, return_to):
@@ -160,6 +214,9 @@ def page_rows(request, page, cleanup, return_to):
             row.stage = row.get_workflow_state_display()
             row.assignment_notice = row.review_state_label if not row.owner_id and row.workflow_state in ('second_review','ready') else ''
             second = row.workflow_state == 'second_review' and row.owner_id and row.owner_id != request.user.pk and str(row.approvals.get('owner', {}).get('actor_id')) != str(request.user.pk)
+            # Batch approve/reject: the same reviewer rules as the single review page; evidence is checked on the batch page.
+            row.can_decide = bool(request.user.is_staff and row.readiness['status'] != 'blocked' and (
+                (row.workflow_state == 'owner_review' and row.owner_id == request.user.pk) or (second and row.required_approvals == 2)))
             row.next_action = ('Assign owner' if row.can_assign else 'Review changed evidence' if request.user.is_staff and row.readiness['status']=='blocked' else 'Preview cleanup' if row.can_delete else
                 'Provide second approval' if request.user.is_staff and second else
                 'Review evidence' if request.user.is_staff and row.owner_id == request.user.pk and row.workflow_state == 'owner_review' else 'View review')
@@ -222,7 +279,7 @@ def workspace(request, environment=None, *, legacy=False):
     params.setdefault('sort', 'name' if legacy else 'oldest')
     params.setdefault('direction', 'desc' if params['sort']=='updated' else 'asc')
     cleanup = [] if invalid_scope else cleanup_tasks(request.user, environment=selected or None, queue='all')
-    query, form, selected_cleanup = listing(request, environment, params, queue, cleanup)
+    query, form, selected_cleanup, similar_rows, similar = listing(request, environment, params, queue, cleanup)
     if not request.user.is_staff:
         for key in ('data-user-search','data-reviewer-combobox','data-reviewer-filter'):
             form.fields['owner'].widget.attrs.pop(key,None)
@@ -243,7 +300,9 @@ def workspace(request, environment=None, *, legacy=False):
         'work_environment': selected, 'queue': queue, 'queue_links': queue_links, 'queue_counts': counts,
         'queue_label': dict(QUEUES)[queue], 'scope_label': environment.name if environment else 'All environments',
         'filter_form': form, 'query': params.get('q',''), 'sort': params['sort'],
-        'review_return': request.get_full_path(), 'review_workspace': True, 'filters_active': any(params.get(k) for k in ('q','kind','owner','review','task_type')),
+        'review_return': request.get_full_path(), 'review_workspace': True, 'filters_active': any(params.get(k) for k in ('q','kind','owner','review','task_type','similar')),
+        'similar_groups': similar_rows, 'similar_active': similar_label(similar) if similar else '',
+        'similar_clear': reverse('my-work') + '?' + '&'.join(f'{k}={v}' for k, v in [('queue', queue)] + ([('environment', environment.pk)] if environment else [])),
         'show_release_controls': request.user.is_staff, 'show_deletion_controls': request.user.is_superuser and queue == 'ready',
         'cleanup_tasks': cleanup, 'cleanup_limited': len(cleanup)>=500,
         'qualification_counts': qualifiers, 'table_total': counts[queue],
