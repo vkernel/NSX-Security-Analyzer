@@ -30,16 +30,16 @@ requested. The remaining review backlog is listed under "Suggested next actions"
 | --- | --- |
 | Repository | [vkernel/NSX-Security-Analyzer](https://github.com/vkernel/NSX-Security-Analyzer) |
 | Branch | `development` |
-| Application commit | `4a9dd58551a2a6a62f66fc791b31b01d19679dbe` |
+| Application commit | `218eff4e4128a397a0f165dcaf5f0d2de6afcc73` |
 | Application version | `0.5.3`; inspect the build revision as well as the version |
 | Mutable image | `vkernel/nsx-security-analyzer:development` |
-| Pinned image | `vkernel/nsx-security-analyzer:development-4a9dd58` |
-| Published image digest | `sha256:2cec17faf96e3375a62dcc6ba458fc31d67652d5375eec59c406d7c877a88fe8` |
+| Pinned image | `vkernel/nsx-security-analyzer:development-218eff4` |
+| Published image digest | `sha256:ce7516bd94905b5286a43ca4ab17dfbbee8be3b5ee0d7bcc7311b71f71b935fe` |
 | Platforms | `linux/amd64` and `linux/arm64` |
 | Latest migration | `0070_collection_slots_and_retry` |
 
-These publication results were verified on 16 December 2026 (build date
-`2026-12-16T13:58:41Z`). Recheck mutable tags
+These publication results were verified on 17 December 2026 (build date
+`2026-12-17T10:18:39Z`). Recheck mutable tags
 and the remote branch before a later publication. The handover documentation is
 published separately from the application image. The running cluster's revision
 and migration state must be inspected before claiming that a rollout is complete.
@@ -237,7 +237,7 @@ Production NSX has `PRD-K8S-PORTAL` (2 pods) and `PRD-K8S-BATCH` (none). Tests:
 `test_container_membership`, `test_demo_data`, `tests-js/evidence-summary` and
 `evidence-tables`.
 
-Fix after 4a9dd58 (not yet published): a live NSX returned the documented nested pod
+Fix published in `development-218eff4`: a live NSX returned the documented nested pod
 page (`results[] -> cluster[] -> namespaces[] -> pods[] {display_name, id, path}`), and
 4a9dd58 read each cluster record as a pod ("Member has no stable identity").
 `resolved_membership.pod_records` now flattens nested pages (also the API example's
@@ -281,11 +281,13 @@ refreshes `#review-results` when the record panel closes, and closes the panel
 
 ## Verification baseline
 
-The published application baseline (`4a9dd58`) passed 1,113 Django tests,
+The published application baseline (`218eff4`) passed 1,117 Django tests,
 147 JavaScript tests and 117 offline collector tests on PostgreSQL 17 on
-16 December 2026. Both platform images, run by digest as the non-root user against
+17 December 2026. Both platform images, run by digest as the non-root user against
 separate empty databases, reported the build revision and date, ran fresh
-migrations to `0070`, passed the system check and contained the new static assets.
+migrations to `0070`, passed the system check, flattened a nested pod page and
+contained no `.env` file. The previous published baseline (`4a9dd58`) passed
+1,113 Django tests and 147 JavaScript tests on 16 December 2026.
 The previous published baseline (`e0e1635`) passed 1,099 Django tests and
 144 JavaScript tests on 15 December 2026. Before that (`937fe7f`) passed 1,095 Django tests and
 142 JavaScript tests on 17 November 2026; the offline collector tests (113, 9
