@@ -1,17 +1,40 @@
 /* Read-only evidence updates never replace the decision form or open disclosures. */
 (() => {
   const make=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
-  const text=value=>{if(typeof value==='string')return value;if(value && (value.display_name||value.name))return [value.display_name||value.name,value.path||value.id||value.external_id,...(value.ip_addresses||[])].filter(Boolean).join(' · ');return JSON.stringify(value);};
-  function section(parent,title,load,key){
-    const details=make('details'),summary=make('summary',title),input=make('input'),list=make('ul'),controls=make('div'),previous=make('button','Previous'),next=make('button','Next'),status=make('span');
-    details.className='review-disclosure';details.dataset.evidenceKey=key||'';input.type='search';input.placeholder='Search this list';input.setAttribute('aria-label','Search '+title);previous.type=next.type='button';previous.className=next.className='button';
-    controls.className='form-actions';controls.append(previous,status,next);details.append(summary,input,list,controls);parent.append(details);
-    let page=0,version=0,timer;
-    async function render(){const current=++version;status.textContent='Loading…';try{const data=await load(input.value,page);if(current!==version)return;list.replaceChildren(...data.items.map(v=>make('li',text(v))));status.textContent=data.count?`${page*25+1}–${Math.min((page+1)*25,data.count)} of ${data.count}`:'No entries available';previous.disabled=page===0;next.disabled=(page+1)*25>=data.count;}catch(e){status.textContent=e.message;}}
+  const text=value=>{if(typeof value==='string')return value;if(value && (value.display_name||value.name))return [value.display_name||value.name,value.path||value.id||value.external_id||(value.identity!==(value.display_name||value.name)?value.identity:''),value.ip_address,...(value.ip_addresses||[]),value.namespace].filter(Boolean).join(' · ');if(value&&value.identity)return value.identity;const copy={...value};delete copy._change;return JSON.stringify(copy);};
+  const CHANGES={added:'Added since collection',removed:'Removed since collection'};
+  const item=v=>{const li=make('li',text(v));if(v&&CHANGES[v._change]){const tag=make('span',CHANGES[v._change]);tag.className='pill '+(v._change==='added'?'warning':'neutral')+' member-change';li.append(' ',tag);}return li;};
+  const members={};
+  function section(parent,title,load,key,options={}){
+    const details=make('details'),summary=make('summary',title),input=make('input'),list=make('ul'),controls=make('div'),previous=make('button','Previous'),next=make('button','Next'),status=make('span'),note=make('p');
+    details.className='review-disclosure';details.dataset.evidenceKey=key||'';input.type='search';input.placeholder='Search this list';input.setAttribute('aria-label','Search '+title);previous.type=next.type='button';previous.className=next.className='button';note.className='muted small';
+    controls.className='form-actions';controls.append(previous,status,next);details.append(summary);
+    // Saved and live member lists share one tab; the source switch appears once a live check finished.
+    const sources=make('div');sources.className='member-sources';sources.setAttribute('role','group');sources.setAttribute('aria-label','Member list source');sources.hidden=true;
+    details.append(sources,note,input,list,controls);parent.append(details);
+    let page=0,version=0,timer,source={load,note:options.note||''};
+    async function render(){const current=++version;status.textContent='Loading…';note.textContent=source.note;note.hidden=!source.note;try{const data=await source.load(input.value,page);if(current!==version)return;list.replaceChildren(...data.items.map(item));status.textContent=data.count?`${page*25+1}–${Math.min((page+1)*25,data.count)} of ${data.count}`:'No entries available';previous.disabled=page===0;next.disabled=(page+1)*25>=data.count;}catch(e){status.textContent=e.message;}}
     details.addEventListener('toggle',()=>{if(details.open)render();});input.addEventListener('input',()=>{clearTimeout(timer);page=0;timer=setTimeout(render,200);});previous.onclick=()=>{page--;render();};next.onclick=()=>{page++;render();};
+    const saved=source;
+    function setLive(live){
+      sources.replaceChildren();sources.hidden=!live;if(!live){if(source!==saved){source=saved;page=0;if(details.open)render();}return;}
+      for(const [label,target] of [['Saved',saved],['Current (live)',live]]){const button=make('button',label);button.type='button';button.className='button';button.setAttribute('aria-pressed',String(source===target||(target===live&&source.live)));button.onclick=()=>{source=target;page=0;sources.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));render();};sources.append(button);}
+      if(source!==saved){source=live;if(details.open)render();}
+    }
+    if(options.member)members[key]=setLive;
+    return details;
   }
   const saved=document.getElementById('approval-saved-sections');
-  if(saved){for(const data of JSON.parse(saved.textContent)){section(document.getElementById('saved-approval-sections'),`${data.title} (${data.available ? data.items.length : "not retained"})`,async(q,page)=>{const rows=data.items.filter(v=>text(v).toLowerCase().includes(q.toLowerCase()));return {items:rows.slice(page*25,(page+1)*25),count:rows.length};},data.key);}}
+  const membersUrl=document.getElementById('saved-approval-sections')?.dataset.membersUrl;
+  async function fetchJson(target){const response=await fetch(target,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(15000)});if(response.redirected)throw Error('Session expired. Reload and sign in.');let data;try{data=await response.json();}catch{throw Error('Unable to load this list.');}if(!response.ok)throw Error(data.error||'Unable to load this list.');return data;}
+  if(saved){for(const data of JSON.parse(saved.textContent)){
+    if(data.remote){
+      const count=data.count!==null&&data.count!==undefined?String(data.count):data.saved?'at least '+data.saved:data.status_text;
+      const note=`Resolved members saved by the collection · ${data.status_text}.`+(data.notes&&data.notes.length?' '+data.notes.join(' '):'');
+      section(document.getElementById('saved-approval-sections'),`${data.title} (${count})`,async(q,page)=>{const u=new URL(membersUrl,location.href);u.search=new URLSearchParams({section:data.key,q,page});return fetchJson(u);},data.key,{member:true,note});
+      continue;
+    }
+    section(document.getElementById('saved-approval-sections'),`${data.title} (${data.available ? data.items.length : "not retained"})`,async(q,page)=>{const rows=data.items.filter(v=>text(v).toLowerCase().includes(q.toLowerCase()));return {items:rows.slice(page*25,(page+1)*25),count:rows.length};},data.key);}}
   const root=document.querySelector('[data-live-evidence]');if(!root)return;
   const url=root.dataset.liveEvidence,status=root.querySelector('[data-live-status]'),bar=root.querySelector('progress'),form=root.querySelector('form'),button=form.querySelector('button'),results=root.querySelector('[data-live-results]');
   let timer,signature='',busy=false,failures=0;
@@ -27,7 +50,15 @@
       const facts=make('dl');facts.className='review-facts';for(const [label,value] of r.facts||[]){const item=make('div');item.append(make('dt',label),make('dd',value));facts.append(item);}results.append(facts);
       for(const error of r.errors||[])results.append(make('p',error));
       for(const change of r.changes||[])results.append(make('p',`${change.field}: ${change.before} → ${change.after}`));
-      for(const entry of r.sections||[])section(results,`${entry.title}: ${entry.count}${entry.retained<entry.count?' (first '+entry.retained+' retained)':''}`,async(q,page)=>{const u=new URL(url,location.href);u.search=new URLSearchParams({section:entry.key,q,page});return get(u);},entry.key);
+      const finished=!['queued','running'].includes(data.status)&&!data.stale;
+      for(const setLive of Object.values(members))setLive(null);
+      for(const entry of r.sections||[]){
+        const diff=(r.member_diff||{})[entry.key];
+        const change=!diff?'':diff.compared?` · ${diff.added} added, ${diff.removed} removed since collection`:' · saved list incomplete, not compared';
+        const load=async(q,page)=>{const u=new URL(url,location.href);u.search=new URLSearchParams({section:entry.key,q,page});return get(u);};
+        section(results,`${entry.title}: ${entry.count}${entry.retained<entry.count?' (first '+entry.retained+' retained)':''}${change}`,load,entry.key);
+        if(finished&&members[entry.key]&&data.finished_at)members[entry.key]({load,live:true,note:`Current members read from NSX ${new Date(data.finished_at).toLocaleString()}${change}. Changes are listed first.`});
+      }
     }
     timer=setTimeout(refresh,active?3000:15000);
   }

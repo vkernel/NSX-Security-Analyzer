@@ -56,6 +56,7 @@ urlpatterns = [
     path('environments/<int:pk>/findings/<int:finding_id>/recover-approval/', history_views.approval_recovery, name='approval-recovery'),
     path('environments/<int:pk>/findings/<int:finding_id>/history.json', history_views.finding_history_export, name='finding-history-export'),
     path('environments/<int:pk>/findings/<int:finding_id>/verification/', approval_evidence.live, name='finding-verification'),
+    path('environments/<int:pk>/findings/<int:finding_id>/members/', approval_evidence.members, name='finding-members'),
     path('environments/<int:pk>/findings/<int:finding_id>/', history_views.finding_detail, name='finding-detail'),
     path('workspace/<slug:section>/', views.workspace_section, name='workspace-section'),
     path('environments/', views.environment_directory, name='environment-directory'),

@@ -323,6 +323,25 @@ without saving. Saving resets approvals only where an open review's effective
 requirement changes; ownership and history remain and the reset is audited. Rejected
 and completed reviews are unchanged.
 
+### Group members on the finding page
+
+For unused and empty-group findings, **Evidence for approval** shows:
+
+- **Definition**: a one-line summary of the configured criteria (static, dynamic or
+  mixed; number of conditions; AND/OR; static members).
+- **Resolved member counts** per category from the collection. A partial list reads
+  "at least N"; a category that was not collected is never shown as 0.
+- Member tabs (VM, IP, port, segment and pod members, only where they apply) with the
+  members saved by the collection. Search and paging read saved evidence only.
+- After **Verify current state**, each member tab offers **Saved** and **Current (live)**.
+  Members added or removed since the collection are listed first and marked. When the
+  saved list was partial or not collected, the lists are not compared.
+- **VM tag conditions in the saved inventory**: for each VM tag condition, how many VMs
+  in the collection carry that tag, and for definitions that only combine tag conditions
+  with AND, how many carry all of them. A condition with 0 VMs usually explains an empty
+  group (for example a typing error or a tag without its scope). These VMs are not group
+  members: NSX determines membership, and tags alone do not establish it.
+
 ### Batch review
 
 Similar findings, such as VDI groups that stay empty for the same policy, can be

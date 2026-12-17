@@ -19,6 +19,31 @@ def claim():
         return row
 
 
+def saved_endpoints(finding):
+    from .models import SnapshotRecord
+    if not finding.snapshot_id: return {}
+    value=SnapshotRecord.objects.filter(snapshot_id=finding.snapshot_id,data__path=finding.path).values_list('data__resolved_membership__endpoints',flat=True).first()
+    return value if isinstance(value,dict) else {}
+
+
+def member_diff(saved, endpoint, rows):
+    """Added/removed members against the saved list; only when that list was complete."""
+    from .resolved_membership import member_record
+    entry=saved.get(endpoint)
+    if not isinstance(entry,dict) or entry.get('status') not in ('complete','configured'):
+        return {'summary':{'compared':False,'saved_status':entry.get('status') or 'unavailable' if isinstance(entry,dict) else 'not_collected'},'removed':[],'added':set()}
+    before={item.get('identity'):item for item in entry.get('items') or [] if isinstance(item,dict) and item.get('identity')}
+    current=set(); added=set()
+    for index,row in enumerate(rows):
+        try: identity=member_record(row,endpoint)['identity']
+        except ValueError: continue
+        current.add(identity)
+        if identity not in before: added.add(index)
+    removed=[dict({k:item[k] for k in ('name','identity','path','ip_address','ip_addresses','external_id') if k in item},_change='removed')
+             for identity,item in before.items() if identity not in current]
+    return {'summary':{'compared':True,'added':len(added),'removed':len(removed)},'removed':removed,'added':added}
+
+
 def run(pk):
     from . import collector
     from .deletion import connection, current_object, clean
@@ -59,6 +84,7 @@ def run(pk):
             errors=[]
             if f.kind in ('unused','empty_group'):
                 counts=[]
+                saved_members=saved_endpoints(f)
                 planned=collector.membership_endpoints(obj)
                 for endpoint,title in [('virtual-machines','VM members'),('ip-addresses','IP members'),('logical-ports','Port members'),('logical-switches','Switch members')]:
                     if endpoint not in planned:
@@ -73,7 +99,14 @@ def run(pk):
                         baseline=f.approvals.get('owner',{}).get('live_members',{}).get(endpoint)
                         if baseline and baseline!=result['members'][endpoint]:
                             result['changes'].append({'field':title,'before':str(baseline['count'])+' members at approval','after':str(len(rows))+' members; identities changed'})
-                        add(endpoint,title,[{k:r[k] for k in ('display_name','name','id','path','ip_address','ip_addresses','external_id') if k in r} if isinstance(r,dict) else r for r in rows])
+                        listed=[{k:r[k] for k in ('display_name','name','id','path','ip_address','ip_addresses','external_id') if k in r} if isinstance(r,dict) else r for r in rows]
+                        diff=member_diff(saved_members,endpoint,rows)
+                        if diff:
+                            result.setdefault('member_diff',{})[endpoint]=diff['summary']
+                            # Changes first so they stay visible when the list is truncated.
+                            listed=diff['removed']+[dict(item,_change='added') if index in diff['added'] else item for index,item in enumerate(listed)]
+                            listed.sort(key=lambda item: 0 if isinstance(item,dict) and item.get('_change') else 1)
+                        add(endpoint,title,listed)
                         result['facts'].append([title,str(len(rows))])
                     except collector.AuditError as exc:
                         errors.append(title+': '+error_message(exc))

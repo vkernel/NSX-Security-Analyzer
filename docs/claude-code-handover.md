@@ -290,6 +290,25 @@ rules list on `review_approvals.html`, editor `approval_rule.html` with
 deciding rule link and outdated notice on the finding page. Audited via
 `audit_signals`. Tests: `test_approval_rules`, `tests-js/approval-rules`.
 
+### Finding page group members (local, not yet published)
+
+`inventory/membership_insight.py` reads saved evidence only: `members(row)` lists
+`resolved_membership.endpoints` categories (not-applicable ones dropped; counts only
+for `complete`/`configured`, otherwise "at least N" or the status), `summary(evidence,
+expression)` describes the definition (flattens `NestedExpression`), `tag_conditions(
+snapshot_id, expression)` counts saved VMs (`view='vms'`, `data.tags`) per VM Tag
+condition using `collector.tag_condition_parts`/`tag_matches` (EQUALS, CONTAINS,
+STARTSWITH, ENDSWITH; other operators "Not evaluated"); the combined count is only
+computed for AND-only, tag-only definitions without static members. These are
+diagnostic counts, never membership. `approval_evidence.saved` adds the Definition
+fact, member counts, remote member sections and `membership`; new view
+`approval_evidence.members` (`finding-members`) pages/searches the saved list.
+`approval_live.member_diff` compares live member reads with the saved list by
+`resolved_membership.member_record` identity when it was complete, stores
+`result['member_diff']` and lists changes first (`_change` added/removed).
+`static/approval-evidence.js` adds the Saved / Current (live) switch (skipped for stale
+checks). Tests: `test_membership_insight`, `tests-js/finding-members`.
+
 ### Batch review (published in `development-53a3bd9`)
 
 `inventory/batch_review.py`: bulk actions `approve` / `reject` on findings

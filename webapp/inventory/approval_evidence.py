@@ -52,15 +52,25 @@ def saved(finding):
         if extra: row = {**extra, **row}
     config = row.get('configuration') or {}
     rule = config.get('rule', config)
-    facts, sections = [], []
+    facts, sections, membership = [], [], None
     def fact(label, value): facts.append((label, display(value)))
     def section(key, title, values):
         sections.append({'key': key, 'title': title, 'available': values is not None, 'items': [display(v) for v in (values or [])]})
     if finding.kind in ('unused', 'empty_group'):
         status = {'empty': 'Confirmed empty', 'nonempty': 'Has members', 'non_empty': 'Has members'}.get(row.get('membership'), 'Membership unavailable')
+        from . import membership_insight as insight
+        expression = config.get('expression') or (row.get('membership_definition') or {}).get('definition', {}).get('expression')
+        member_entries = insight.members(row)
         fact('Membership', status)
-        fact('Resolved member counts', '0 — confirmed empty' if row.get('membership') == 'empty' else 'Not retained in saved evidence; use Verify current state')
-        section('definition', 'Membership definition (configured criteria, not resolved members)', config.get('expression') or (row.get('membership_definition') or {}).get('definition', {}).get('expression'))
+        fact('Definition', insight.summary(row, expression))
+        fact('Resolved member counts', insight.counts_text(member_entries) if member_entries else
+             '0 — confirmed empty' if row.get('membership') == 'empty' else 'Not retained in saved evidence; use Verify current state')
+        section('definition', 'Membership definition (configured criteria, not resolved members)', expression)
+        for entry in member_entries:
+            sections.append({'key': entry['key'], 'title': entry['title'], 'available': True, 'items': [], 'remote': True,
+                             'count': entry['count'], 'saved': entry['saved'], 'status': entry['status'],
+                             'status_text': entry['status_text'], 'notes': entry['notes']})
+        membership = {'members': member_entries, 'conditions': insight.tag_conditions(finding.snapshot_id, expression)}
         note = 'An unused group can contain members. Unused means no references were found within the collected scope.' if finding.kind == 'unused' else 'Empty membership does not mean the group is unreferenced.'
     elif finding.kind == 'unused_service':
         fact('Object type', 'Custom service')
@@ -99,9 +109,26 @@ def saved(finding):
         event = finding.events.filter(details__action='approve', details__from='owner_review', details__decision__evidence__isnull=False).order_by('-created_at', '-pk').first()
         if event: baseline = event.details.get('decision', {}).get('evidence')
     changes = differences(baseline, finding.evidence) if baseline is not None else []
-    return {'facts': facts, 'sections': sections, 'note': note, 'changes': changes,
+    return {'facts': facts, 'sections': sections, 'note': note, 'changes': changes, 'membership': membership,
             'has_baseline': baseline is not None, 'collected_at': finding.last_seen,
             'snapshot_retained': bool(finding.snapshot_id)}
+
+
+@login_required
+@never_cache
+@require_http_methods(['GET'])
+def members(request, pk, finding_id):
+    """Pages of the resolved members saved with the finding's collection. Never contacts NSX."""
+    from .membership_insight import page
+    finding = get_object_or_404(Finding.objects.only('pk', 'kind', 'path', 'snapshot_id'), pk=finding_id, environment_id=pk)
+    if finding.kind not in ('unused', 'empty_group') or not finding.snapshot_id:
+        return JsonResponse({'error': 'Saved members are not available for this finding.'}, status=404)
+    try: number = max(0, min(100000, int(request.GET.get('page', '0'))))
+    except ValueError: return JsonResponse({'error': 'Invalid page.'}, status=400)
+    membership = SnapshotRecord.objects.filter(snapshot_id=finding.snapshot_id, data__path=finding.path).values_list(
+        'data__resolved_membership', flat=True).first()
+    return JsonResponse(page({'resolved_membership': membership or {}}, request.GET.get('section', ''),
+                             request.GET.get('q', '')[:200], number))
 
 
 @login_required

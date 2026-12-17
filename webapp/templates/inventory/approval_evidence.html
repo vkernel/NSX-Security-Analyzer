@@ -5,7 +5,15 @@
 <p>{{ approval_evidence.note }}</p>
 <dl class="review-facts">{% for label,value in approval_evidence.facts %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
 <p class="muted">References are limited to collected coverage. No references found is not proof that deletion is safe. Coverage and approval blockers are shown below.</p>
-<div id="saved-approval-sections"></div>
+{% with conditions=approval_evidence.membership.conditions %}{% if conditions %}
+<section class="tag-condition-check" aria-labelledby="tag-condition-title"><h3 id="tag-condition-title">VM tag conditions in the saved inventory</h3>
+{% if conditions.available %}<p class="muted small">How many of the {{ conditions.vm_total }} VMs in this collection carry each tag. These VMs are not group members: membership comes from NSX and is listed under Members.</p>
+<ul class="tag-condition-list">
+{% for row in conditions.rows %}<li><code class="review-wrap">{{ row.text }}</code><span>{% if row.count is None %}<span class="muted">Not evaluated</span> <small>{{ row.note }}</small>{% elif row.count == 0 %}<span class="pill warning">0 VMs</span> <small>No VM in the saved inventory matches this condition.</small>{% else %}<strong>{{ row.count }}</strong> VM{{ row.count|pluralize }} with this tag{% endif %}</span></li>{% endfor %}
+<li class="tag-condition-total"><strong>All conditions together</strong><span>{% if conditions.combined is None %}<span class="muted">{{ conditions.combined_note }}</span>{% elif conditions.combined == 0 %}<span class="pill warning">0 VMs</span>{% else %}<strong>{{ conditions.combined }}</strong> VM{{ conditions.combined|pluralize }}{% endif %}</span></li>
+</ul>{% else %}<p class="muted">{{ conditions.combined_note }}</p>{% endif %}
+</section>{% endif %}{% endwith %}
+<div id="saved-approval-sections"{% if approval_evidence.membership %} data-members-url="{% url 'finding-members' environment.pk finding.pk %}"{% endif %}></div>
 {{ approval_evidence.sections|json_script:'approval-saved-sections' }}
 <noscript><p>Enable JavaScript to search evidence lists, or open the saved technical evidence below.</p></noscript>
 <details class="review-disclosure"><summary>Changes since the first approval</summary>
