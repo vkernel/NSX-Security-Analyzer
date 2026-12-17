@@ -30,16 +30,16 @@ requested. The remaining review backlog is listed under "Suggested next actions"
 | --- | --- |
 | Repository | [vkernel/NSX-Security-Analyzer](https://github.com/vkernel/NSX-Security-Analyzer) |
 | Branch | `development` |
-| Application commit | `fc9bcb823bd48058aeff6efe5822885269b01c17` |
+| Application commit | `8f0ed5a9b089f6ee355bea260b4e9aa0e2c7a083` |
 | Application version | `0.5.3`; inspect the build revision as well as the version |
 | Mutable image | `vkernel/nsx-security-analyzer:development` |
-| Pinned image | `vkernel/nsx-security-analyzer:development-fc9bcb8` |
-| Published image digest | `sha256:37ee1e845a4f618c01f8707be5d4281ecc486f6adb8a66f5b763639cdba17061` |
+| Pinned image | `vkernel/nsx-security-analyzer:development-8f0ed5a` |
+| Published image digest | `sha256:701786effc4416564de34c6c04239a0bbbe574f4d4d0c82f62ea8e9b7a6a953d` |
 | Platforms | `linux/amd64` and `linux/arm64` |
-| Latest migration | `0071_findingpolicy_stale_hits_days` |
+| Latest migration | `0072_approval_rules` |
 
 These publication results were verified on 17 December 2026 (build date
-`2026-12-17T10:52:28Z`). Recheck mutable tags
+`2026-12-17T14:18:32Z`). Recheck mutable tags
 and the remote branch before a later publication. The handover documentation is
 published separately from the application image. The running cluster's revision
 and migration state must be inspected before claiming that a rollout is complete.
@@ -267,7 +267,7 @@ lines, firewall overview card (only for snapshots with trends), and
 the second collection. Tests: `test_counter_trend`, `test_demo_data`,
 `tests-js/evidence-summary`.
 
-### Approval rules (not yet published)
+### Approval rules (published in `development-8f0ed5a`)
 
 `models.ApprovalRule` (migration 0072) holds attribute rules: `applies_to`
 (groups/rules/policies), JSON lists `finding_kinds`, `membership_types`, `actions`,
@@ -324,12 +324,14 @@ refreshes `#review-results` when the record panel closes, and closes the panel
 
 ## Verification baseline
 
-The published application baseline (`fc9bcb8`) passed 1,129 Django tests,
-148 JavaScript tests and 117 offline collector tests on PostgreSQL 17 on
+The published application baseline (`8f0ed5a`) passed 1,144 Django tests,
+151 JavaScript tests and 117 offline collector tests on PostgreSQL 17 on
 17 December 2026. Both platform images, run by digest as the non-root user against
 separate empty databases, reported the build revision and date, ran fresh
-migrations to `0071`, passed the system check, compared counters and contained
-the new static assets and no `.env` file. The previous published baseline
+migrations to `0072`, passed the system check, evaluated approval-rule matching
+(no rules after migration) and contained the new static assets and no `.env` file.
+The previous published baseline (`fc9bcb8`) passed 1,129 Django tests and
+148 JavaScript tests the same day. The previous published baseline
 (`218eff4`) passed 1,117 Django tests and 147 JavaScript tests the same day.
 The previous published baseline (`e0e1635`) passed 1,099 Django tests and
 144 JavaScript tests on 15 December 2026. Before that (`937fe7f`) passed 1,095 Django tests and
