@@ -32,6 +32,7 @@
       const state=stateFor(row,key);if(state)badges.append(pill(...state));
     }
     if(row.container_membership)badges.append(pill(row.container_membership==='antrea'?'Antrea group':'Kubernetes members','neutral'));
+    if(row.hit_status==='traffic_recorded'&&row.hit_trend==='unchanged'&&!row.disabled)badges.append(pill('No new hits','warn'));
     if(Array.isArray(row.finding_assessments))for(const label of new Set(row.finding_assessments.map(item=>item?.label).filter(Boolean)))badges.append(pill(label,/eligible/i.test(label)?'info':'neutral'));
     if(badges.children.length)nodes.push(badges);
     // Evidence strip: one tile per saved evidence kind, with its own completeness.
@@ -130,6 +131,15 @@
      if(history&&history.observed_at){dd.append(Number(history.hit_count||0).toLocaleString()+' hit(s) at ');if(window.workspaceTime){const template=document.createElement('template');template.innerHTML=window.workspaceTime(history.observed_at);dd.append(template.content);}else dd.append(history.observed_at);}
      else dd.textContent='Unavailable \u2014 no saved positive snapshot';
      counters.append(make('dt','Last positive count'),dd);}
+    if(row.hit_trend){
+      const time=value=>{const dd=make('dd');if(window.workspaceTime){const template=document.createElement('template');template.innerHTML=window.workspaceTime(value);dd.append(template.content);}else dd.textContent=value;return dd;};
+      counters.append(make('dt','Since previous collection'),make('dd',{unchanged:'Counters unchanged \u2014 no new hits counted',increased:'New hits counted',decreased:'Counters decreased (possible reset)'}[row.hit_trend]||'Not comparable'));
+      if(row.counters_unchanged_since)counters.append(make('dt','Counters unchanged since'),time(row.counters_unchanged_since));
+      const increase=row.last_increase_observation,dd=make('dd');
+      if(increase&&increase.after&&increase.before){dd.append('Between ');dd.append(...time(increase.after).childNodes);dd.append(' and ');dd.append(...time(increase.before).childNodes);}
+      else dd.textContent='Not observed since counter comparison started';
+      counters.append(make('dt','Last counter increase'),dd);
+    }
     if(counters.children.length)cards.push(card('Counters',counters,'Saved audit observations, not the last packet time. Traffic and resets between collections may be missed.'));
     if(Array.isArray(row.empty_group_references)&&row.empty_group_references.length){
       const list=make('ul',null,'evidence-list');
@@ -268,7 +278,7 @@
       services:[['All services','all-services'],['Unused services','unused-services']],
       tags:[['All tags','tags-all'],['VMs and groups','tags-both'],['VM use','tags-vm_only'],['Group use','tags-group_only'],['Other resource use','tags-other_only'],['Needs review','tags-unknown']],
       policies:[['All policies','dfw-policies'],['Empty policies','empty-policies']],
-      rules:[['All rules','dfw-rules'],['Zero recorded hits','zero-hit-rules'],['Disabled rules','disabled-rules'],['Incomplete statistics','unknown-statistics'],['Empty group references','empty-group-rules'],['Applied to DFW','dfw-scope-rules']]
+      rules:[['All rules','dfw-rules'],['Zero recorded hits','zero-hit-rules'],['No new hits','stale-hit-rules'],['Disabled rules','disabled-rules'],['Incomplete statistics','unknown-statistics'],['Empty group references','empty-group-rules'],['Applied to DFW','dfw-scope-rules']]
     };
     function reportNavigation(){
       if(!tabs)return;const id=location.hash.slice(1)||'overview';let kind=Object.keys(filters).find(key=>filters[key].some(([,anchor])=>anchor===id));
@@ -343,7 +353,7 @@
       [...firewallSection.children].forEach(node=>{if(node!==heading)node.remove();});
       firewallSection.append(firewallTemplate.content.firstElementChild.cloneNode(true));
     }
-    document.querySelectorAll('#dfw-rules > p.muted,#zero-hit-rules > p.muted').forEach(note=>{const details=make('details',null,'snapshot-information');note.before(details);details.append(make('summary','How to interpret rule counters'),note);});
+    document.querySelectorAll('#dfw-rules > p.muted,#zero-hit-rules > p.muted,#stale-hit-rules > p.muted').forEach(note=>{const details=make('details',null,'snapshot-information');note.before(details);details.append(make('summary','How to interpret rule counters'),note);});
 
     function rememberMenu(details,key){
       if(document.body.dataset.rememberMenus!=='true')return;

@@ -9,7 +9,7 @@ from django.views.decorators.http import require_http_methods
 from django.views.decorators.cache import never_cache
 from .models import Environment, Finding, FindingLiveCheck, SnapshotRecord
 
-SUPPORTED = {'unused', 'empty_group', 'unused_service', 'zero_hits', 'disabled', 'empty_policy'}
+SUPPORTED = {'unused', 'empty_group', 'unused_service', 'zero_hits', 'stale_hits', 'disabled', 'empty_policy'}
 LIMIT = 2000
 
 
@@ -67,14 +67,21 @@ def saved(finding):
         fact('Service entries', len(config['service_entries']) if isinstance(config.get('service_entries'), list) else None)
         section('entries', 'Service entries — protocols, ports and nested services', config.get('service_entries'))
         note = 'These are configured services and ports, not observed network traffic.'
-    elif finding.kind in ('disabled', 'zero_hits'):
+    elif finding.kind in ('disabled', 'zero_hits', 'stale_hits'):
         for key, label in [('action','Action'), ('disabled','Disabled'), ('sequence_number','Position')]: fact(label, rule.get(key, row.get(key)))
         fact('Parent policy', finding.path.rsplit('/rules/', 1)[0])
         for key, label in [('source_groups','Sources'), ('destination_groups','Destinations'), ('services','Services'), ('scope','Applied to')]: section(key, label, rule.get(key, row.get(key)))
         fact('Recorded hits', row.get('hit_count'))
         fact('Statistics checked', row.get('statistics_checked_at'))
+        if finding.kind == 'stale_hits':
+            fact('Counters unchanged since', row.get('counters_unchanged_since'))
+            increase = row.get('last_increase_observation') or {}
+            fact('Last observed counter increase', 'Between {} and {}'.format(increase['after'], increase['before'])
+                 if increase.get('after') and increase.get('before') else 'Not observed since counter comparison started')
+            section('counters', 'Saved counters per enforcement point', row.get('statistics'))
         section('parent', 'Parent policy settings', [config['policy']] if config.get('policy') else [])
-        note = 'Missing counters are unavailable, not zero. Rule configuration alone does not establish effective traffic behavior.'
+        note = ('Unchanged cumulative counters mean no traffic was counted between collections; they do not prove the rule is unneeded. '
+                if finding.kind == 'stale_hits' else '') + 'Missing counters are unavailable, not zero. Rule configuration alone does not establish effective traffic behavior.'
     else:
         fact('Rule count', row.get('rule_count'))
         for key, label in [('category','Category'), ('sequence_number','Position')]: fact(label, config.get(key))

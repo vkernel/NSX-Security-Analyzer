@@ -71,3 +71,23 @@ test('Antrea groups say container membership is not checked unless pods were fou
   assert.equal(summary(d).querySelector('.evidence-badges .pill').textContent,'Membership not checked');
   dom.window.close();
 });
+
+test('Rules with unchanged positive counters show No new hits and the last counter increase',()=>{
+  const dom=setup(),w=dom.window,d=w.document,body=d.getElementById('detail-body');
+  const row={action:'ALLOW',disabled:false,hit_status:'traffic_recorded',hit_count:500,hit_trend:'unchanged',source_groups:['ANY'],destination_groups:['ANY'],services:['ANY'],scope:['ANY'],
+    counters_unchanged_since:'2026-12-01T00:00:00+00:00',statistics_checked_at:'2026-12-10T00:00:00+00:00',
+    statistics:[{enforcement_point:'ep1',hit_count:500}],
+    last_increase_observation:{after:'2026-11-30T18:00:00+00:00',before:'2026-12-01T00:00:00+00:00'}};
+  const legacy='<details data-evidence-section="overview"><summary>Counter &amp; rule details</summary><p>x</p></details>';
+  body.innerHTML=legacy;w.workspaceEvidence(body,'Rule',row);
+  const pills=[...summary(d).querySelectorAll('.evidence-badges .pill')].map(p=>p.textContent);
+  assert.ok(pills.includes('No new hits'));
+  const text=body.textContent;
+  assert.match(text,/Counters unchanged — no new hits counted/);
+  assert.match(text,/Last counter increase/);
+  assert.match(text,/Between 2026-11-30T18:00:00\+00:00 and 2026-12-01T00:00:00\+00:00/);
+  body.replaceChildren();body.innerHTML=legacy;w.workspaceEvidence(body,'Rule',{...row,hit_trend:'increased',counters_unchanged_since:null,disabled:false});
+  assert.ok(![...summary(d).querySelectorAll('.evidence-badges .pill')].map(p=>p.textContent).includes('No new hits'));
+  assert.match(body.textContent,/New hits counted/);
+  dom.window.close();
+});

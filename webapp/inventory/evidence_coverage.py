@@ -1,10 +1,10 @@
 """Conservative evidence scopes. Unknown failures are never treated as unrelated."""
 import re
 
-ALL = {'unused', 'unused_service', 'empty_group', 'membership', 'zero_hits',
+ALL = {'unused', 'unused_service', 'empty_group', 'membership', 'zero_hits', 'stale_hits',
        'disabled', 'statistics', 'empty_policy', 'policy', 'tag'}
 VM = {'empty_group', 'membership', 'tag'}
-FIREWALL = {'unused', 'unused_service', 'zero_hits', 'disabled', 'statistics', 'empty_policy', 'policy'}
+FIREWALL = {'unused', 'unused_service', 'zero_hits', 'stale_hits', 'disabled', 'statistics', 'empty_policy', 'policy'}
 
 
 def inventory_issue(warning):

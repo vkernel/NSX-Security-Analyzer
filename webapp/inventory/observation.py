@@ -5,7 +5,7 @@ from datetime import timedelta
 from django.utils.dateparse import parse_datetime
 from .models import FindingPolicy
 
-KINDS = ('zero_hits', 'empty_group', 'unused', 'unused_service', 'empty_policy', 'disabled')
+KINDS = ('zero_hits', 'stale_hits', 'empty_group', 'unused', 'unused_service', 'empty_policy', 'disabled')
 FIELDS = ['qualification', 'observation_started', 'observation_count', 'observation_days',
           'required_days', 'qualified_at', 'qualification_reason', 'policy_fingerprint']
 
@@ -27,6 +27,8 @@ def condition_fingerprint(kind, evidence):
         'unused_service': ['configuration'],
         'zero_hits': ['configuration_fingerprint', 'configuration', 'action', 'disabled',
                       'source_groups', 'destination_groups', 'services', 'scope'],
+        'stale_hits': ['configuration_fingerprint', 'configuration', 'action', 'disabled',
+                       'source_groups', 'destination_groups', 'services', 'scope'],
         'disabled': ['configuration_fingerprint', 'configuration', 'action',
                      'source_groups', 'destination_groups', 'services', 'scope'],
         'empty_policy': ['configuration'],
@@ -72,7 +74,7 @@ def advance(finding, policy, environment, stamp, reset=False, row=None):
 
     restart = (reset or not finding.observation_started or finding.policy_fingerprint != signature
                or stamp <= finding.last_seen or stamp - finding.last_seen > gap)
-    if finding.kind == 'zero_hits':
+    if finding.kind in ('zero_hits', 'stale_hits'):
         row = row or {}
         try:
             checked = parse_datetime(row.get('statistics_checked_at') or '')
@@ -80,9 +82,12 @@ def advance(finding, policy, environment, stamp, reset=False, row=None):
                      and stamp - checked <= gap and (reset or checked > finding.last_seen))
         except (TypeError, ValueError):
             fresh = False
-        if not fresh or row.get('hit_count') != 0:
+        confirmed = row.get('hit_count') == 0 if finding.kind == 'zero_hits' else row.get('hit_trend') == 'unchanged'
+        if not fresh or not confirmed:
             finding.qualification = 'insufficient'
-            finding.qualification_reason = 'Fresh zero-hit statistics are required; missing or repeated counters do not count.'
+            finding.qualification_reason = ('Fresh zero-hit statistics are required; missing or repeated counters do not count.'
+                if finding.kind == 'zero_hits' else
+                'Fresh counters unchanged since the previous collection are required; missing, repeated or reset counters do not count.')
             finding.observation_started = None
             finding.observation_count = finding.observation_days = 0
             finding.qualified_at = None
@@ -129,6 +134,7 @@ def absent(finding, rows):
         'unused': row.get('usage') == 'referenced',
         'unused_service': row.get('usage') == 'referenced',
         'zero_hits': row.get('hit_status') == 'traffic_recorded',
+        'stale_hits': row.get('hit_trend') == 'increased',
         'disabled': row.get('disabled') is False,
         'empty_policy': isinstance(row.get('rule_count'), int) and row['rule_count'] > 0,
     }.get(finding.kind, False)

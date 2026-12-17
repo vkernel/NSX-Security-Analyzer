@@ -510,6 +510,22 @@ Docker Compose logging settings are not a Kubernetes volume-retention policy.
 Storage lifecycle settings, archival/rebuild behavior, compaction commands and budget
 alerts are described in [resource sizing](resource-sizing.md#detailed-browsing-retention-cache-expiry-and-capacity-alerts).
 
+## No new hits (rule counters that stopped increasing)
+
+NSX rule counters are cumulative until NSX resets them, so a positive count does
+not show recent use. Each full collection compares every rule's counters per
+enforcement point with the previous full collection (`hit_trend`: unchanged,
+increased, decreased or unknown). Comparison needs the same rule identity and
+configuration fingerprint, a newer statistics check and identical enforcement
+points; testing samples, first collections and failed reads are unknown.
+Enabled rules with traffic and unchanged counters become **No new hits** review
+findings. They qualify after the "Firewall rules with no new hits" waiting period
+and minimum observations; a gap, rule change, reset or failed read restarts or
+suspends observation, and any increase clears the finding. Deletion requires live
+counters equal to the approved counters. Firewall activity over time shows the
+same condition from saved snapshots for 7, 30 or 90 days. Unchanged counters mean
+no traffic was counted between checks; they do not prove a rule is unneeded.
+
 ## Evidence for approval
 
 Finding review details show saved group membership status and definition, custom

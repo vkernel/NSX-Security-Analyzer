@@ -31,7 +31,7 @@ READ_RETRIES = 2
 # A live dependency scan is reused by later objects of the same run for at most
 # this long; per-object identity, condition and pre-DELETE reads stay fresh.
 SCAN_REUSE_SECONDS = 120
-KINDS = {'unused', 'unused_service', 'empty_group', 'zero_hits', 'disabled', 'empty_policy'}
+KINDS = {'unused', 'unused_service', 'empty_group', 'zero_hits', 'stale_hits', 'disabled', 'empty_policy'}
 PATTERNS = {
     'Group': r'/infra/domains/[^/]+/groups/[^/]+',
     'Service': r'/infra/services/[^/]+',
@@ -107,7 +107,7 @@ def validate_live(client, finding):
     client.cleanup_plan = []
     readiness = approvals_valid(finding)
     kind = target_type(finding.path)
-    expected_type = {'unused':'Group', 'empty_group':'Group', 'unused_service':'Service', 'zero_hits':'Rule', 'disabled':'Rule', 'empty_policy':'SecurityPolicy'}[finding.kind]
+    expected_type = {'unused':'Group', 'empty_group':'Group', 'unused_service':'Service', 'zero_hits':'Rule', 'stale_hits':'Rule', 'disabled':'Rule', 'empty_policy':'SecurityPolicy'}[finding.kind]
     if kind != expected_type: raise ValidationError('Finding type does not match the target path.')
     obj = current_object(client, finding.path)
     if obj is None: return None
@@ -218,6 +218,15 @@ def validate_live(client, finding):
         statistics = collector.rule_statistics(client, obj)
         if statistics.get('hit_status') != 'zero_hits' or statistics.get('hit_count') != 0:
             raise ValidationError('Fresh rule statistics do not confirm zero hits.')
+    if finding.kind == 'stale_hits':
+        if obj.get('disabled') is True:
+            raise ValidationError('The rule is now disabled; review it as a disabled rule.')
+        statistics = collector.rule_statistics(client, obj)
+        change = collector.counter_change(collector.counter_values(finding.evidence), collector.counter_values(statistics))
+        if change == 'increased':
+            raise ValidationError('The rule recorded new hits since the approved evidence.')
+        if change != 'unchanged':
+            raise ValidationError('Fresh rule counters cannot be compared with the approved counters (reset, changed enforcement points or unavailable).')
     if getattr(client, 'inventory_warnings', []):
         raise ValidationError('Live inventory changed during verification; deletion is blocked.')
     if refs:
@@ -348,7 +357,7 @@ def process_item(item, execute=False, preview_cache=None):
                     'Finding condition': {'empty_group':'Fresh group membership confirmed empty',
                                   'unused':'No configuration references found',
                                   'unused_service':'No configuration references found',
-                                  'disabled':'Rule remains disabled', 'zero_hits':'Fresh zero counters confirmed',
+                                  'disabled':'Rule remains disabled', 'zero_hits':'Fresh zero counters confirmed', 'stale_hits':'Fresh counters unchanged since approved evidence',
                                   'empty_policy':'Fresh rule inventory confirmed empty'}[finding.kind],
                 }
                 from .related_decommission import related_findings
@@ -358,7 +367,7 @@ def process_item(item, execute=False, preview_cache=None):
                     item.verification['Execution order'] = (f'Referenced only by {len(dependencies)} other object(s) in this request. '
                         'They are deleted first; this object is blocked if any of them is not deleted.')
                 item.verification['Related findings'] = [
-                    {'id': row.pk, 'kind': {'unused': 'Unused group', 'unused_service': 'Unused custom service'}.get(row.kind, row.kind.replace('_', ' ').capitalize()), 'name': row.name}
+                    {'id': row.pk, 'kind': {'unused': 'Unused group', 'unused_service': 'Unused custom service', 'stale_hits': 'No new hits'}.get(row.kind, row.kind.replace('_', ' ').capitalize()), 'name': row.name}
                     for row in related_findings(finding)]
                 item.status, item.message = 'verified', 'Ready for confirmation. Required live checks passed; explicit execution authorization is still required.'
                 if rechecking:

@@ -241,7 +241,7 @@ def finding_detail(request, pk, finding_id):
     progress = [{'label': label, 'current': i == current_step, 'done': i < current_step} for i, (_, label) in enumerate(steps)]
     facts = [(label, finding.evidence[key]) for key, label in [('usage','Reference status'), ('membership','Membership'), ('hit_status','Rule activity'), ('disabled','Disabled'), ('rule_count','Rule count')] if key in finding.evidence]
     fact_labels = {'unused_candidate': 'No references found within collected scope', 'empty': 'Confirmed empty',
-                   'zero_hits': 'Zero recorded hits', 'True': 'Yes', 'False': 'No'}
+                   'zero_hits': 'Zero recorded hits', 'traffic_recorded': 'Traffic recorded', 'True': 'Yes', 'False': 'No'}
     facts = [(label, fact_labels.get(str(value), str(value).replace('_', ' '))) for label, value in facts]
     owner_label = user_label(finding.owner)
     owner_name, _, owner_detail = owner_label.partition(' · ')

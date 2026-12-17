@@ -36,7 +36,7 @@ def run(pk):
     try:
         from .deletion import target_type
         kind=target_type(f.path)
-        expected_type={'unused':'Group','empty_group':'Group','unused_service':'Service','zero_hits':'Rule','disabled':'Rule','empty_policy':'SecurityPolicy'}[f.kind]
+        expected_type={'unused':'Group','empty_group':'Group','unused_service':'Service','zero_hits':'Rule','stale_hits':'Rule','disabled':'Rule','empty_policy':'SecurityPolicy'}[f.kind]
         if kind != expected_type: raise ValueError('Finding type does not match its NSX object path.')
         with connection(f.environment) as client:
             obj=current_object(client,f.path)
@@ -98,6 +98,12 @@ def run(pk):
                     result['facts'].extend([['Recorded hits',display(stats.get('hit_count'))],['Statistics checked',display(stats.get('statistics_checked_at'))]])
                     if stats.get('hit_status')=='traffic_recorded': result['changes'].append({'field':'Traffic','before':'Zero hits','after':'Traffic recorded'})
                     elif stats.get('hit_status')!='zero_hits': errors.append('Fresh zero-hit statistics are unavailable.')
+                if f.kind=='stale_hits':
+                    stats=collector.rule_statistics(client,obj)
+                    change=collector.counter_change(collector.counter_values(f.evidence),collector.counter_values(stats))
+                    result['facts'].extend([['Recorded hits',display(stats.get('hit_count'))],['Statistics checked',display(stats.get('statistics_checked_at'))],['Counters since saved evidence',{'unchanged':'Unchanged','increased':'New hits recorded','decreased':'Decreased (possible reset)'}.get(change,'Not comparable')]])
+                    if change=='increased': result['changes'].append({'field':'Traffic','before':'No new hits','after':'New hits recorded'})
+                    elif change!='unchanged': errors.append('Live counters cannot be compared with the saved counters.')
             progress(50,'Checking configuration references. This may take several minutes.')
             domains=collector.objects(client,'/infra/domains')
             groups=[g for d in domains for g in collector.objects(client,d['path']+'/groups')]

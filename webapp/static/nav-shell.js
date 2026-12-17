@@ -248,7 +248,7 @@
     'unused-groups': 'all-groups', 'empty-groups': 'all-groups', 'unknown-membership': 'all-groups',
     'unused-services': 'all-services', 'empty-policies': 'dfw-policies',
     'tags-both': 'tags-all', 'tags-vm_only': 'tags-all', 'tags-group_only': 'tags-all', 'tags-other_only': 'tags-all', 'tags-unknown': 'tags-all',
-    'zero-hit-rules': 'dfw-rules', 'disabled-rules': 'dfw-rules', 'unknown-statistics': 'dfw-rules', 'empty-group-rules': 'dfw-rules', 'dfw-scope-rules': 'dfw-rules',
+    'zero-hit-rules': 'dfw-rules', 'stale-hit-rules': 'dfw-rules', 'disabled-rules': 'dfw-rules', 'unknown-statistics': 'dfw-rules', 'empty-group-rules': 'dfw-rules', 'dfw-scope-rules': 'dfw-rules',
   };
   // The panel the report actually shows: aliases (#inventory-overview) and unknown hashes
   // fall back to a visible panel, so the breadcrumb never describes another page.

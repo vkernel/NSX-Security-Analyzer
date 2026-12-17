@@ -43,7 +43,7 @@ USERS = (
 ISO = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?([+-]\d{2}:\d{2}|Z)$')
 # Shorter observation periods than the defaults so roughly five weeks of synthetic
 # collections produce eligible findings. Stored as environment overrides.
-DEMO_FINDING_POLICY = dict(zero_hits_days=21, empty_group_days=14, unused_days=21, unused_service_days=21,
+DEMO_FINDING_POLICY = dict(zero_hits_days=21, stale_hits_days=21, empty_group_days=14, unused_days=21, unused_service_days=21,
                            empty_policy_days=14, disabled_days=14, minimum_observations=3, maximum_gap_hours=240)
 
 

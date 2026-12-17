@@ -171,7 +171,7 @@ def page_rows(request, page, cleanup, return_to):
 
 
 KIND_CODES = {'unused': 'GR', 'empty_group': 'GR', 'membership': 'GR', 'unused_service': 'SV',
-              'zero_hits': 'RU', 'disabled': 'RU', 'statistics': 'RU', 'empty_policy': 'PO', 'policy': 'PO', 'tag': 'TG'}
+              'zero_hits': 'RU', 'stale_hits': 'RU', 'disabled': 'RU', 'statistics': 'RU', 'empty_policy': 'PO', 'policy': 'PO', 'tag': 'TG'}
 STAGE_TONES = {'unassigned': 'neutral', 'owner_review': 'info', 'second_review': 'warning',
                'ready': 'ok', 'decommissioned': 'ok', 'rejected': 'neutral'}
 

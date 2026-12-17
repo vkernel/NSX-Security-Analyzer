@@ -250,6 +250,9 @@ class ObservationTests(TestCase):
                 {'path': '/rules/zero', 'name': 'Zero', 'disabled': False,
                  'hit_status': 'zero_hits', 'hit_count': 0,
                  'statistics_checked_at': (self.now + timedelta(days=day)).isoformat()},
+                {'path': '/rules/stale', 'name': 'Stale', 'disabled': False,
+                 'hit_status': 'traffic_recorded', 'hit_count': 5, 'hit_trend': 'unchanged',
+                 'statistics_checked_at': (self.now + timedelta(days=day)).isoformat()},
                 {'path': '/rules/disabled', 'name': 'Disabled', 'disabled': True},
             ]
             data['dfw']['policies'] = [

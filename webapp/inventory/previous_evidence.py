@@ -5,7 +5,8 @@ from django.db.models import Q
 
 RULE_FIELDS = ('path', 'rule_id', 'policy_rule_id', 'unique_id', 'created_at',
     'hit_status', 'statistics_checked_at', 'hit_count', 'last_positive_observation',
-    'policy_path', 'statistics_fallback_reason', 'statistics_bulk_retry_at', 'statistics_bulk_failures')
+    'policy_path', 'statistics_fallback_reason', 'statistics_bulk_retry_at', 'statistics_bulk_failures',
+    'statistics', 'configuration_fingerprint', 'hit_trend', 'counters_unchanged_since', 'last_increase_observation')
 
 
 def load(environment):

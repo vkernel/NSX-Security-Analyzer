@@ -109,13 +109,17 @@ def relevant_evidence_error(kind, row, search_coverage, stamp, interval_minutes)
         if not isinstance(search_coverage, dict) or search_coverage.get('errors') or search_coverage.get('failed') or (search_coverage.get('mode') != 'all_types' and not compatibility_search(search_coverage)):
             return 'Reference search is failed or unrecorded. Run a successful collection before approving an unused object.'
         return ''
-    if kind == 'zero_hits':
+    if kind in ('zero_hits', 'stale_hits'):
         from django.utils.dateparse import parse_datetime
         try:
             checked = parse_datetime(row.get('statistics_checked_at') or '')
             fresh = checked is not None and checked.tzinfo is not None and checked <= stamp and stamp-checked <= timedelta(minutes=max(1440, 2*interval_minutes))
         except (TypeError, ValueError):
             fresh = False
+        if kind == 'stale_hits':
+            if row.get('hit_status') != 'traffic_recorded' or row.get('hit_trend') != 'unchanged' or not fresh or row.get('disabled') is True:
+                return 'No-new-hits approval requires fresh counters for this enabled rule that are unchanged since the previous collection.'
+            return ''
         if row.get('hit_status') != 'zero_hits' or type(row.get('hit_count')) is not int or row['hit_count'] != 0 or not fresh or row.get('disabled') is True:
             return 'Zero-hit approval requires fresh, successful zero-hit counters for this enabled rule.'
         return ''

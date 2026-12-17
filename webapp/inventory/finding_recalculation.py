@@ -143,7 +143,9 @@ def run(pk, token):
                 state = Finding(environment=env, required_approvals=required(row.kind, approval_settings), kind=row.kind, path=row.path, first_seen=stamp, last_seen=stamp)
             reset = new or not state.present or state.fingerprint != row.fingerprint
             observation.advance(state, policy, env, stamp, reset=reset,
-                                row={'hit_count': 0 if row.zero_counter else None, 'statistics_checked_at': row.checked_at, '_membership_scope': row.membership_scope})
+                                row={'hit_count': 0 if row.zero_counter else None, 'statistics_checked_at': row.checked_at, '_membership_scope': row.membership_scope,
+                                     # An indexed stale_hits row exists only where that collection found unchanged counters.
+                                     'hit_trend': 'unchanged' if row.kind == 'stale_hits' else None})
             state.name, state.fingerprint = row.name, row.fingerprint
             state.last_seen = state.evaluated_at = stamp
             state.snapshot_id, state.present = snapshot_id, True

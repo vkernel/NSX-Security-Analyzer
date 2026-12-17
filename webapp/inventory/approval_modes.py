@@ -1,7 +1,7 @@
 """Approval requirements by finding category, with a workspace fallback."""
 CATEGORIES = {'groups': ('Groups (including VDI)', ('unused', 'empty_group', 'membership')),
               'services': ('Custom services', ('unused_service',)),
-              'rules': ('Firewall rules', ('zero_hits', 'disabled', 'statistics')),
+              'rules': ('Firewall rules', ('zero_hits', 'stale_hits', 'disabled', 'statistics')),
               'policies': ('Firewall policies', ('empty_policy', 'policy'))}
 
 

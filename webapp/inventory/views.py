@@ -391,7 +391,7 @@ def rule_history(request, pk):
     if query:
         rows = rows.filter(Q(name__icontains=query) | Q(path__icontains=query) | Q(rule_id_text__icontains=query))
     page = Paginator(rows.order_by('sort_name','path').only('data','status'), table_page_size(request)).get_page(request.GET.get('page'))
-    page.object_list = [dict(timestamps(row.data, ('first','last','last_positive')), label=STATUS_LABELS[row.status])
+    page.object_list = [dict(timestamps(row.data, ('first','last','last_positive','last_increase')), label=STATUS_LABELS[row.status])
                         for row in page.object_list]
     params = request.GET.copy()
     params.pop("page", None)
@@ -707,7 +707,7 @@ def workspace_section(request, section):
             return redirect('environment', pk=environment.pk)
         snapshot = Snapshot.objects.only("id").filter(environment_id=environment.pk).first()
         if snapshot and section in sections:
-            allowed = set(sections.values()) | {'overview','all-groups','unused-groups','empty-groups','unknown-membership','unused-services','empty-policies','zero-hit-rules','disabled-rules','unknown-statistics','empty-group-rules','dfw-scope-rules','tags-both','tags-vm_only','tags-group_only','tags-other_only','tags-unknown','coverage','tags-coverage','object-references'}
+            allowed = set(sections.values()) | {'overview','all-groups','unused-groups','empty-groups','unknown-membership','unused-services','empty-policies','zero-hit-rules','stale-hit-rules','disabled-rules','unknown-statistics','empty-group-rules','dfw-scope-rules','tags-both','tags-vm_only','tags-group_only','tags-other_only','tags-unknown','coverage','tags-coverage','object-references'}
             panel = request.GET.get('panel')
             return redirect(reverse('snapshot',args=[snapshot.pk])+'?browse=1#'+(panel if panel in allowed else sections[section]))
     return render(request, 'inventory/section_empty.html', {'environment':environment,'section_name':section.title()})

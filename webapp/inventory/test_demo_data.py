@@ -124,6 +124,16 @@ class LoadDemoDataTests(TestCase):
         self.assertIn(CONTAINER_NOTE, batch['notes'])
         self.assertFalse(Finding.objects.filter(environment=environment, path__in=[portal['path'], batch['path']], kind='empty_group').exists())
 
+    def test_frozen_counters_become_no_new_hits_findings(self):
+        environment = Environment.objects.get(slug='demo-production')
+        rules = {rule['name']: rule for rule in environment.snapshots.first().report['dfw']['rules']}
+        jump, dns = rules['Jump hosts SSH to servers'], rules['DNS to resolvers']
+        self.assertEqual((jump['hit_status'], jump['hit_trend']), ('traffic_recorded', 'unchanged'))
+        self.assertTrue(jump['counters_unchanged_since'])
+        self.assertEqual(dns['hit_trend'], 'increased')
+        self.assertTrue(Finding.objects.filter(environment=environment, path=jump['path'], kind='stale_hits', present=True).exists())
+        self.assertFalse(Finding.objects.filter(environment=environment, path=dns['path'], kind='stale_hits', present=True).exists())
+
     def test_review_workflow_stages_and_cancelled_preview(self):
         states = set(Finding.objects.values_list('workflow_state', flat=True))
         self.assertTrue({'unassigned', 'owner_review', 'second_review', 'ready', 'decommissioned', 'rejected'} <= states)

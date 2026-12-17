@@ -219,6 +219,7 @@ class FindingPolicy(models.Model):
     scope = models.CharField(max_length=40, unique=True, default='global')
     environment = models.OneToOneField(Environment, null=True, blank=True, on_delete=models.CASCADE)
     zero_hits_days = models.PositiveIntegerField(default=90, validators=[MaxValueValidator(3650)])
+    stale_hits_days = models.PositiveIntegerField(default=90, validators=[MaxValueValidator(3650)])
     empty_group_days = models.PositiveIntegerField(default=30, validators=[MaxValueValidator(3650)])
     unused_days = models.PositiveIntegerField(default=30, validators=[MaxValueValidator(3650)])
     unused_service_days = models.PositiveIntegerField(default=30, validators=[MaxValueValidator(3650)])

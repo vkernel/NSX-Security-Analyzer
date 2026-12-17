@@ -10,7 +10,7 @@ from . import observation
 from .finding_workflow import invalidate, review_fingerprint, relevant_evidence_error, coverage_changed, FIELDS as WORKFLOW_FIELDS
 
 LABELS = {'unused': 'Unused group', 'unused_service': 'Unused custom service', 'empty_group': 'Empty group',
-          'membership': 'Unknown group membership', 'zero_hits': 'Zero recorded hits',
+          'membership': 'Unknown group membership', 'zero_hits': 'Zero recorded hits', 'stale_hits': 'No new hits',
           'disabled': 'Disabled rule', 'statistics': 'Unknown rule statistics',
           'empty_policy': 'Empty firewall policy', 'policy': 'Unknown policy inventory',
           'tag': 'Tag usage needs review'}
@@ -27,6 +27,7 @@ def candidates(report):
             ('empty_group', lambda r: r.get('membership') == 'empty'),
             ('membership', lambda r: r.get('membership') == 'unknown')]),
         (report.get('dfw', {}).get('rules', []), [('zero_hits', lambda r: r.get('hit_status') == 'zero_hits' and not r.get('disabled')),
+            ('stale_hits', lambda r: r.get('hit_status') == 'traffic_recorded' and r.get('hit_trend') == 'unchanged' and not r.get('disabled')),
             ('disabled', lambda r: bool(r.get('disabled'))), ('statistics', lambda r: r.get('hit_status') == 'unknown')]),
         (report.get('dfw', {}).get('policies', []), [('empty_policy', lambda r: r.get('status') == 'empty'),
             ('policy', lambda r: r.get('status') == 'unknown')]),
@@ -42,7 +43,10 @@ def candidates(report):
                         'rule_id', 'policy_rule_id', 'action', 'disabled', 'source_groups', 'destination_groups',
                         'services', 'scope', 'membership', 'membership_definition', 'usage', 'referenced_by',
                         'hit_status', 'statistics_source', 'status', 'rule_count', 'vm_usage', 'group_usage', 'group_conditions',
-                        'group_assignments', 'other_assignments') if k in row}
+                        'group_assignments', 'other_assignments', 'hit_trend') if k in row}
+                    if kind == 'stale_hits':
+                        # Saved counters are the baseline for live verification; they are constant while the condition holds.
+                        evidence['statistics'] = row.get('statistics')
                     if 'referenced_by' in evidence:
                         evidence['referenced_by'] = sorted(evidence['referenced_by'])
                     yield kind, row['path'], row.get('name', row['path']), evidence

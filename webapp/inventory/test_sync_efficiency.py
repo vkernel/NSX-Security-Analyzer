@@ -21,7 +21,8 @@ class PreviousEvidenceTests(TestCase):
         lean = load(env)
         self.assertTrue(lean['vm_fast_disabled'])
         self.assertNotIn('inventory', lean)
-        self.assertNotIn('statistics', lean['dfw']['rules'][0])
+        # Per-enforcement-point counters are kept: the next collection compares them (No new hits).
+        self.assertEqual(lean['dfw']['rules'][0]['statistics'], ['large'])
         self.assertNotIn('configuration', lean['objects'][0])
         left = deepcopy(report)
         right = deepcopy(report)

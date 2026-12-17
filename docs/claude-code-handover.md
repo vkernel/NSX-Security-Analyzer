@@ -247,6 +247,26 @@ counts cluster records, so it is used only for completeness and not saved as
 `reported_count`. The `membership()` probe counts actual pods only. The demo transport
 returns the nested shape. Open check: confirm against a live manager after publication.
 
+### No new hits (not yet published)
+
+`collector.retain_counter_trend` (called from `retain_hit_history`) compares the
+current rule counters with the previous full collection via `counter_values` /
+`counter_change` and saves `hit_trend`, `counters_unchanged_since` and
+`last_increase_observation`; `previous_evidence.RULE_FIELDS` now keeps
+`statistics` and `configuration_fingerprint` for this. Finding kind `stale_hits`
+("No new hits") is registered in findings, observation (fresh unchanged counters
+per collection; `increased` clears), finding_workflow, approval evidence/live
+checks, deletion (`counter_change` of approved evidence vs live must be
+`unchanged`), reviews, approval modes and evidence coverage.
+`FindingPolicy.stale_hits_days` (migration 0071, default 90). Recalculation
+replays only collections that saved `hit_trend`; there is no backfill. UI: Rules →
+No new hits panel (`stale-hit-rules`), badge and list text, drawer counter card
+lines, firewall overview card (only for snapshots with trends), and
+`history.analyze` statuses `stale` / `stale_limited` with `increases` and
+`last_increase`. Demo: production "Jump hosts SSH to servers" counters freeze after
+the second collection. Tests: `test_counter_trend`, `test_demo_data`,
+`tests-js/evidence-summary`.
+
 ### DFW exclusion list (published in `development-4a9dd58`)
 
 `collector.read_exclusion_list` reads `/infra/settings/firewall/security/exclude-list`

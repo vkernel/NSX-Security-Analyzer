@@ -50,7 +50,8 @@ def columns(view, row, include_evidence=True):
     else:
         policy = 'rule_count' in row
         values = [identity, row.get('category') if policy else row.get('policy_name'),
-                  LABELS.get(row.get('status' if policy else 'hit_status'), '') + ('' if policy else ' ' + ('Disabled' if row.get('disabled') else 'Enabled')),
+                  LABELS.get(row.get('status' if policy else 'hit_status'), '') + ('' if policy else ' ' + ('Disabled' if row.get('disabled') else 'Enabled')
+                      + (' · No new hits' if row.get('hit_status') == 'traffic_recorded' and row.get('hit_trend') == 'unchanged' and not row.get('disabled') else '')),
                   row.get('rule_count' if policy else 'hit_count')]
     return [str(v) if v is not None else 'Unknown' for v in values] + [json.dumps(row, ensure_ascii=False, sort_keys=True) if include_evidence else None]
 
@@ -182,6 +183,7 @@ def build(snapshot, rendered=None):
         if row.get('membership_definition'):
             compact['membership_definition'] = {'methods': row['membership_definition']['methods']}
         if row.get('last_positive_observation'): compact['last_positive_observation'] = row['last_positive_observation']
+        if row.get('last_increase_observation'): compact['last_increase_observation'] = row['last_increase_observation']
         sorts = {key: row.get(key) for key in ['resolved_group_count','power_state','name','path','scope','category','policy_name','rule_count','hit_count','rule_id','policy_rule_id','vm_count','group_count','other_count','tag_count']}
         for key in ['usage','membership','hit_status','status']: sorts[key] = LABELS.get(row.get(key), row.get(key))
         sorts.update(kind=row.get('inventory_type', row.get('kind', '')), method=flatten(row.get('membership_definition', {}).get('methods', [])), references=len(row.get('referenced_by', [])))

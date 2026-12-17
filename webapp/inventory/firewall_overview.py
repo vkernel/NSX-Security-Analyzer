@@ -85,6 +85,8 @@ def firewall_overview(snapshot):
          'note': f'{percent(data["traffic"], enabled)}% of enabled rules'},
         {'label': 'Zero recorded hits', 'value': data['zero_hits'], 'url': link + 'zero-hit-rules',
          'note': 'Enabled rules; current counters'},
+        *([{'label': 'No new hits', 'value': data['no_new_hits'], 'url': link + 'stale-hit-rules',
+            'note': 'Counters unchanged since the previous collection'}] if 'no_new_hits' in data else []),
         {'label': 'Unknown activity', 'value': data['unknown_activity'], 'url': link + 'unknown-statistics',
          'note': 'Counters not available' if data['unknown_activity'] else 'All enabled rules assessed'},
     ]

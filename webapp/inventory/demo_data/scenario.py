@@ -512,7 +512,7 @@ def _firewall(inventory, apps):
 
     def rule(policy_path, name, sources, destinations, services=('ANY',), action='ALLOW', scope=('ANY',),
              disabled=False, sources_excluded=False, destinations_excluded=False, rate=None, quiet_until=None,
-             system=False, late=None):
+             system=False, late=None, stale_after=None):
         state['rule_id'] += 1
         rid = name.lower().replace(' ', '-').replace('(', '').replace(')', '').replace('/', '-')
         rules = inventory.rules[policy_path]
@@ -527,7 +527,9 @@ def _firewall(inventory, apps):
         rules.append(record)
         quiet = rate is None or disabled or (quiet_until is not None and i < quiet_until)
         base = 0 if quiet else rate
-        hits = base * (i + 1) + (number('jitter', record['path'], i, high=max(1, base // 10)) if base else 0)
+        # stale_after freezes cumulative counters after that collection: traffic once, no new hits since.
+        k = i if stale_after is None else min(i, stale_after)
+        hits = base * (k + 1) + (number('jitter', record['path'], k, high=max(1, base // 10)) if base else 0)
         inventory.counters[record['path']] = {'internal_rule_id': str(record['rule_id']), 'hit_count': hits,
                                               'packet_count': hits * 9, 'byte_count': hits * 7400,
                                               'session_count': hits, 'max_session_count': min(hits, 900),
@@ -546,7 +548,7 @@ def _firewall(inventory, apps):
     rule(infra, 'DNS to resolvers', ['ANY'], [inventory.ipsets['resolvers']], [SERVICES + 'DNS', SERVICES + 'DNS-UDP'], rate=48000)
     rule(infra, 'NTP to time servers', ['ANY'], [inventory.infra['ntp']], [SERVICES + 'NTP'], rate=9000)
     rule(infra, 'Jump hosts SSH to servers', [inventory.infra['jump']], [inventory.all_web, inventory.all_db],
-         [SERVICES + 'SSH'], rate=340)
+         [SERVICES + 'SSH'], rate=340, stale_after=1)
     if inventory.host_groups['db']:
         rule(infra, 'Backup agents to databases', [inventory.infra['backup']], inventory.host_groups['db'],
              [SERVICES + 'SVC-BACKUP-AGENT'], rate=1200)

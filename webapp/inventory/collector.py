@@ -931,10 +931,82 @@ HIT_HISTORY_NOTE = (
 )
 
 
+COUNTER_KEYS = ("hit_count", "packet_count", "byte_count", "session_count")
+COUNTER_TREND_NOTE = (
+    "No new hits compares cumulative counters per enforcement point with the previous full collection. "
+    "Unchanged counters mean no traffic was counted between those checks; traffic and counter resets "
+    "between checks can be missed, and pre-upgrade collections are not used."
+)
+
+
+def counter_values(row):
+    """Per-enforcement-point counters from an explicit, successful read; None when not comparable."""
+    if not isinstance(row, dict) or row.get("hit_status") not in ("traffic_recorded", "zero_hits"):
+        return None
+    samples = row.get("statistics")
+    if not isinstance(samples, list) or not samples:
+        return None
+    result = {}
+    for sample in samples:
+        scope = sample.get("enforcement_point") if isinstance(sample, dict) else None
+        if not isinstance(scope, str) or not scope or scope in result:
+            return None
+        values = {key: sample[key] for key in COUNTER_KEYS if key in sample}
+        if "hit_count" not in values or any(type(v) is not int or v < 0 for v in values.values()):
+            return None
+        result[scope] = values
+    return result
+
+
+def counter_change(before, after):
+    """Classify two counter maps: unchanged, increased, decreased (possible reset) or unknown."""
+    if before is None or after is None or before.keys() != after.keys() or any(
+            before[scope].keys() != after[scope].keys() for scope in before):
+        return "unknown"
+    pairs = [(before[scope][key], after[scope][key]) for scope in before for key in before[scope]]
+    if any(old > new for old, new in pairs):
+        return "decreased"
+    if any(new > old for old, new in pairs):
+        return "increased"
+    return "unchanged"
+
+
+def _stamp(value):
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return stamp if stamp.tzinfo is not None else None
+
+
+def retain_counter_trend(row, old, generated_at, testing=False):
+    """Compare this collection's counters with the same rule in the previous full collection."""
+    trend, since, increase = "unknown", None, None
+    before_at, after_at, current = _stamp(old.get("statistics_checked_at")), _stamp(row.get("statistics_checked_at")), _stamp(generated_at)
+    if (not testing and old and row.get("configuration_fingerprint")
+            and old.get("configuration_fingerprint") == row.get("configuration_fingerprint")
+            and before_at and after_at and current and before_at < after_at <= current):
+        trend = counter_change(counter_values(old), counter_values(row))
+    if trend == "unchanged":
+        carried = old.get("counters_unchanged_since") if old.get("hit_trend") == "unchanged" else None
+        since = carried if _stamp(carried) and _stamp(carried) <= before_at else before_at.isoformat()
+    elif trend == "increased":
+        increase = {"after": before_at.isoformat(), "before": after_at.isoformat()}
+    if increase is None and old:
+        previous = old.get("last_increase_observation")
+        if (isinstance(previous, dict) and _stamp(previous.get("after")) and _stamp(previous.get("before"))
+                and current and _stamp(previous["before"]) <= current):
+            increase = {"after": previous["after"], "before": previous["before"]}
+    row["hit_trend"] = trend
+    row["counters_unchanged_since"] = since
+    row["last_increase_observation"] = increase
+
+
 def retain_hit_history(report, previous=None):
     """Carry positive snapshots across runs without claiming a last-hit timestamp."""
     dfw = report.setdefault("dfw", {})
     dfw["hit_history_note"] = HIT_HISTORY_NOTE
+    dfw["counter_trend_note"] = COUNTER_TREND_NOTE
     old_rules = {}
     if previous:
         if (previous.get("manager") != report.get("manager") or not report.get("manager")
@@ -970,6 +1042,7 @@ def retain_hit_history(report, previous=None):
             candidates.append(snapshot(row))
         candidates = [value for value in candidates if value]
         row["last_positive_observation"] = max(candidates, key=lambda v: v["observed_at"]) if candidates else None
+        retain_counter_trend(row, old, report.get("generated_at"), testing=bool(report.get("testing")))
 
 
 def statistics_backoff(previous, manager):
@@ -2520,7 +2593,9 @@ def dfw_figures(dfw, testing=False):
     bounded = sum(all(rule_dimension(r, k) == "specific" for k in ("source_groups", "destination_groups")) for r in allows)
     incomplete = bool(testing) or bool(dfw.get("errors")) or any(p.get("status") == "unknown" for p in policies)
     categories = sorted({str(p.get("category", "Unspecified")) for p in policies} | {str(r.get("category", "Unspecified")) for r in rules})
-    return {
+    trend = ({"no_new_hits": sum(r.get("hit_status") == "traffic_recorded" and r.get("hit_trend") == "unchanged" for r in enabled)}
+             if any("hit_trend" in r for r in rules) else {})  # Older snapshots have no counter comparison.
+    return {**trend,
         "version": 1, "policies": len(policies), "rules": len(rules), "enabled": len(enabled), "disabled": len(rules) - len(enabled),
         "traffic": sum(r.get("hit_status") == "traffic_recorded" for r in enabled),
         "zero_hits": sum(r.get("hit_status") == "zero_hits" for r in enabled),
@@ -2766,10 +2841,12 @@ def _render_report(report, *, fragments, indexed=False, row_sink=None):
     empty_policies = [p for p in dfw["policies"] if p["status"] == "empty"]
     zero_rules = [r for r in dfw["rules"] if r["hit_status"] == "zero_hits" and not r["disabled"]]
     disabled_rules = [r for r in dfw["rules"] if r["disabled"]]
+    stale_rules = [r for r in dfw["rules"] if r["hit_status"] == "traffic_recorded"
+                   and r.get("hit_trend") == "unchanged" and not r["disabled"]]
     unknown_rules = [r for r in dfw["rules"] if r["hit_status"] == "unknown"]
     unknown_policies = [p for p in dfw["policies"] if p["status"] == "unknown"]
     review_count = len({r["path"] for r in unused_groups + empty + unused_services + unknown
-                       + empty_policies + zero_rules + disabled_rules + unknown_rules + unknown_policies
+                       + empty_policies + zero_rules + stale_rules + disabled_rules + unknown_rules + unknown_policies
                        + empty_group_rules})
     full_inventory = report.get("inventory", {})
     all_group_rows = full_inventory.get("groups", [r for r in rows if r["kind"] == "group"])
@@ -2836,6 +2913,9 @@ def _render_report(report, *, fragments, indexed=False, row_sink=None):
         ("empty-policies", "Empty DFW policies", empty_policies,
          "The complete rule list contains no rules. Policies with disabled rules are not empty."),
         ("zero-hit-rules", "DFW rules with zero hits", zero_rules, DFW_COUNTER_NOTE),
+        ("stale-hit-rules", "DFW rules with no new hits", stale_rules,
+         "Enabled rules with recorded traffic whose cumulative counters did not increase since the previous "
+         "full collection. " + COUNTER_TREND_NOTE + " The finding qualifies only after its observation period."),
         ("disabled-rules", "Disabled DFW rules", disabled_rules,
          "Disabled rules are listed separately, regardless of historical counters. Their configuration references still count."),
         ("unknown-statistics", "DFW statistics need review", unknown_rules,
@@ -2881,6 +2961,7 @@ def _render_report(report, *, fragments, indexed=False, row_sink=None):
         + menu_category("Rules",
             menu_link("dfw-rules", "All rules", len(dfw["rules"]))
             + menu_link("zero-hit-rules", "Zero recorded hits", len(zero_rules))
+            + menu_link("stale-hit-rules", "No new hits", len(stale_rules))
             + menu_link("disabled-rules", "Disabled rules", len(disabled_rules))
             + menu_link("unknown-statistics", "Statistics review", len(unknown_rules))
             + menu_link("empty-group-rules", "Empty groups", len(empty_group_rules))
@@ -3126,7 +3207,7 @@ table{min-width:760px}th{line-height:1.5}td{padding:15px 14px}.path{line-height:
   const types = {group:'Groups',custom_service:'Custom services',dfw_policy:'DFW policies',dfw_rule:'DFW rules'};
   const labels = {referenced:['green','Referenced'],unused_candidate:['amber','Unused candidate'],empty:['amber','Empty'],
     nonempty:['green','Has members'],unknown:['purple','Unknown'],not_applicable:['gray','Not applicable'],not_assessed:['gray','Not assessed'],
-    not_supported:['gray','Not checked'],zero_hits:['amber','Zero recorded hits'],traffic_recorded:['green','Traffic recorded'],has_rules:['green','Has rules']};
+    not_supported:['gray','Not checked'],zero_hits:['amber','Zero recorded hits'],no_new_hits:['amber','No new hits'],traffic_recorded:['green','Traffic recorded'],has_rules:['green','Has rules']};
   const badge = status => {
     const [color,label] = labels[status] || ['gray',status];
     return '<span class="badge '+color+'">'+esc(label)+'</span>';
@@ -3294,7 +3375,7 @@ table{min-width:760px}th{line-height:1.5}td{padding:15px 14px}.path{line-height:
     });
   }
   function observationBadges(r) {
-    return (r.finding_assessments || []).map(a => '<p class="row-qualification"><span class="badge gray">'+esc(a.kind.replaceAll('_',' '))+': '+esc(a.label)+'</span><br><small>'+esc(a.observed_days)+' / '+esc(a.required_days)+' days · '+esc(a.observations)+' observations</small></p>').join('');
+    return (r.finding_assessments || []).map(a => '<p class="row-qualification"><span class="badge gray">'+esc(a.kind==='stale_hits'?'no new hits':a.kind.replaceAll('_',' '))+': '+esc(a.label)+'</span><br><small>'+esc(a.observed_days)+' / '+esc(a.required_days)+' days · '+esc(a.observations)+' observations</small></p>').join('');
   }
   function renderRow(id, includeEvidence=false) {
     const rowPopup = (title, content, label='View details') => includeEvidence ? popup(title,content,label)
@@ -3336,7 +3417,7 @@ table{min-width:760px}th{line-height:1.5}td{padding:15px 14px}.path{line-height:
         evidence=(r.rule_count===null?'Rule inventory unavailable.':'Complete rule list checked; disabled rules also count.')+notes(r.notes);
       } else {
         context=esc(r.policy_name)+'<code class="path">'+esc(r.policy_path)+'</code>';
-        status=badge(r.hit_status)+'<br><small>'+(r.disabled?'Disabled':'Enabled')+' · '+esc(r.action)+'</small>';
+        status=badge(r.hit_status)+(r.hit_status==='traffic_recorded'&&r.hit_trend==='unchanged'&&!r.disabled?' '+badge('no_new_hits'):'')+'<br><small>'+(r.disabled?'Disabled':'Enabled')+' · '+esc(r.action)+'</small>';
         count=r.hit_status==='not_supported'?'Not supported':r.hit_count===null?'Unknown':number(r.hit_count)+' hit(s)';
         if (includeEvidence) {
         evidence='<details data-evidence-section="overview"><summary>Counter &amp; rule details</summary><p>Checked: '+(globalThis.workspaceTime ? globalThis.workspaceTime(r.statistics_checked_at) : esc(r.statistics_checked_at))+'</p>';

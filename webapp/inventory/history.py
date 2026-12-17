@@ -108,11 +108,20 @@ def analyze(environment, days, end):
         positive = [(stamp, values) for stamp, values in samples
                     if any(v > 0 for counts in values.values() for v in counts.values())]
         resets = scope_changes = 0
-        for (_, before), (_, after) in zip(samples, samples[1:]):
+        increases = []
+        for (_, before), (stamp, after) in zip(samples, samples[1:]):
             if before.keys() != after.keys() or any(before[k].keys() != after[k].keys() for k in before):
                 scope_changes += 1
+                # Shared counters that rose, or zero becoming positive, still show new hits.
+                common = [(scope, key) for scope in before if scope in after for key in before[scope] if key in after[scope]]
+                if (any(after[s][k] > before[s][k] for s, k in common)
+                        or (not any(v > 0 for c in before.values() for v in c.values())
+                            and any(v > 0 for c in after.values() for v in c.values()))):
+                    increases.append(stamp)
             elif any(after[scope][key] < value for scope in before for key, value in before[scope].items()):
                 resets += 1
+            elif any(after[scope][key] > value for scope in before for key, value in before[scope].items()):
+                increases.append(stamp)
         boundaries = sorted(set([start, end] + [max(start, stamp) for stamp in stamps]))
         max_gap = max((b-a for a,b in zip(boundaries, boundaries[1:])), default=end-start)
         covers_window = bool(stamps) and stamps[0] <= start and end-stamps[-1] <= GAP_LIMIT
@@ -129,8 +138,11 @@ def analyze(environment, days, end):
         if max_gap > GAP_LIMIT: reasons.append('Observation gap exceeds 24 hours.')
         if rule.get('disabled'):
             status = 'disabled'
-        elif positive:
+        elif positive and (increases or len(samples) < 2):
             status = 'traffic'
+        elif positive:
+            # Cumulative counters are positive but never rose between checks in this period.
+            status = 'stale_limited' if reasons else 'stale'
         elif samples:
             status = 'limited' if reasons else 'zero'
         else:
@@ -139,6 +151,7 @@ def analyze(environment, days, end):
             'status': status, 'observations': len(samples), 'zero_observations': len(samples)-len(positive),
             'positive_observations': len(positive), 'first': stamps[0] if stamps else None,
             'last': stamps[-1] if stamps else None, 'last_positive': positive[-1][0] if positive else None,
+            'increases': len(increases), 'last_increase': increases[-1] if increases else None,
             'max_gap_hours': round(max_gap.total_seconds()/3600, 1), 'reasons': reasons,
             'span_days': round((stamps[-1]-stamps[0]).total_seconds()/86400, 1) if stamps else 0})
     return {'rows': rows, 'counts': dict(Counter(r['status'] for r in rows)), 'snapshots': snapshot_count,
@@ -146,4 +159,5 @@ def analyze(environment, days, end):
 
 
 STATUS_LABELS = {'zero': 'Consistently zero · review candidate', 'limited': 'Zero observations · limited coverage',
-                 'traffic': 'Traffic recorded', 'unknown': 'No valid observations', 'disabled': 'Disabled'}
+                 'stale': 'No new hits · review candidate', 'stale_limited': 'No new hits · limited coverage',
+                 'traffic': 'New hits recorded', 'unknown': 'No valid observations', 'disabled': 'Disabled'}
